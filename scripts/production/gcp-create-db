@@ -56,14 +56,15 @@ if [ ! -v DARK_CLUSTER_CLOUDSQL_PASS ]; then
 fi
 
 gcloud sql instances create "${DARK_CLUSTER_CLOUDSQL_INSTANCE_NAME}" \
-  --database-version=POSTGRES_13 \
-  --cpu=12 \
-  --memory=60GB \
+  --database-version=POSTGRES_16 \
+  --cpu=2 \
+  --memory=12GB \
+  --database-flags=hot_standby_feedback=on,max_connections=300 \
   --region="${DARK_CLUSTER_REGION}" \
-  --availability-type=REGIONAL \
+  --availability-type=ZONAL \
   --storage-auto-increase \
-  --maintenance-window-day=SAT \
-  --maintenance-window-hour=23
+  --maintenance-window-day=TUE \
+  --maintenance-window-hour=15
 
 gcloud sql users set-password postgres \
   --instance="${DARK_CLUSTER_CLOUDSQL_INSTANCE_NAME}" \
