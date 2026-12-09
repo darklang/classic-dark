@@ -105,6 +105,20 @@ let loadOplists
       task { return (tlid, BinarySerialization.deserializeOplist tlid oplist) }))
 
 
+/// The stored (still serialized) oplists of live toplevels, for appending to them.
+let loadLiveOplistBytes
+  (canvasID : CanvasID)
+  (tlids : List<tlid>)
+  : Task<List<tlid * byte []>> =
+  Sql.query
+    "SELECT tlid, oplist FROM toplevel_oplists
+      WHERE canvas_id = @canvasID
+        AND tlid = ANY(@tlids)
+        AND deleted IS FALSE"
+  |> Sql.parameters [ "canvasID", Sql.uuid canvasID; "tlids", Sql.idArray tlids ]
+  |> Sql.executeAsync (fun read -> (read.tlid "tlid", read.bytea "oplist"))
+
+
 // This is a special `load_*` function that specifically loads toplevels via the
 // `oplist_cache` column on `toplevel_oplists`. This column stores a
 // binary-serialized representation of the toplevel after the oplist is applied. This
