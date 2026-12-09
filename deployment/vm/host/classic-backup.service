@@ -1,0 +1,5 @@
+[Unit]
+Description=Dark Classic nightly pg_dump to GCS
+[Service]
+Type=oneshot
+ExecStart=/mnt/classic/vm/host/backup.sh

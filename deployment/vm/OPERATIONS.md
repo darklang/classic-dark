@@ -1,0 +1,99 @@
+# Operating production
+
+Production is one GCE VM, `classic` (project `balmy-ground-195100`, zone `us-west1-a`).
+
+## Getting on the machine
+
+```
+gcloud compute ssh classic --zone us-west1-a --tunnel-through-iap
+sudo -i
+cd /mnt/classic/vm
+alias dc='docker compose -p classic --env-file images.env'
+```
+
+`/mnt/classic/vm` is `deployment/vm` from a checkout of the repo (`/mnt/classic/repo`) at the
+deployed commit. Don't edit files there by hand; the next deploy resets them. Change the repo.
+
+## Deploying
+
+CI deploys every commit to main: it builds the images (`containers/build --push`),
+then runs `host/deploy <commit>` on the VM over IAP SSH. `host/deploy` checks out that
+commit's `deployment/` files, points `images.env` at the new images, pulls them, restarts what
+changed, and waits until every server is healthy. A restart takes about 20 s, and requests
+during it may fail.
+
+- **By hand / roll back:** `gcloud compute ssh classic --zone us-west1-a --tunnel-through-iap -- sudo /mnt/classic/vm/host/deploy <commit>`.
+  Any commit of main CI has built works, including older ones.
+- **Database migrations are not run by deploys** (same as before). After merging one:
+  `dc exec exechost ./app/ExecHost migrations list`, then `… migrations run`.
+
+## Common tasks
+
+| Task | How |
+|---|---|
+| See what's running | `dc ps` (every server should say `healthy`) |
+| Logs | `dc logs -f --since 10m bwdserver` (errors also go to Rollbar, traces to Honeycomb) |
+| psql | `dc exec postgres sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'` |
+| Restart one server | `dc restart queueworker` |
+| **Add a custom domain** | the customer points a CNAME (or A record) at the VM first; then in psql: `INSERT INTO custom_domains (host, canvas) VALUES ('api.example.com', 'user-canvas');`. The certificate is issued on the first HTTPS visit, within seconds |
+| Remove a custom domain | `DELETE FROM custom_domains WHERE host = 'api.example.com';` |
+| Feature flags | edit the file, `gcloud secrets versions add classic-flags-json --data-file=flags.json`, then on the VM `google_metadata_script_runner startup`. Or, for a quick change, edit `/mnt/classic/vm/flags/flags.json` directly (the servers re-read it within seconds), and update the secret after so a reboot keeps it |
+| Maintenance page on/off | `scripts/maintenance on` / `off` (instant; requests from the VM itself still get through, for testing) |
+| Log someone in without a password | `dc exec exechost ./app/ExecHost emergency-login <user>` (prints a cookie) |
+| Change a secret | `gcloud secrets versions add classic-secrets-env --data-file=<file>` (from your machine), then on the VM `google_metadata_script_runner startup` (re-fetches secrets and restarts) |
+| Grow the data disk | `gcloud compute disks resize classic-data --size <GB> --zone us-west1-a`, then on the VM `resize2fs /dev/disk/by-id/google-classic-data`. Online, no downtime |
+
+## Backups and restore
+
+- **Disk snapshots**: daily, kept 7 days (`classic-daily-snapshots` policy on `classic-data`).
+- **`pg_dump`**: nightly at 07:00 UTC (`classic-backup.timer` → `host/backup.sh`) to
+  `gs://dark-classic-db-backups`, kept 30 days. After each one the VM pings the heartbeat (below).
+
+**Restore from a `pg_dump`** (loses everything since that night):
+```
+scripts/maintenance on
+dc stop apiserver bwdserver queueworker cronchecker
+gcloud storage cp gs://dark-classic-db-backups/<file>.dump /mnt/classic/restore.dump
+dc cp /mnt/classic/restore.dump postgres:/tmp/restore.dump
+dc exec postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists -j 4 /tmp/restore.dump'
+dc up -d && scripts/maintenance off
+```
+
+**Restore from a snapshot** (also how to recover from a broken VM): create a disk from the
+snapshot, stop the VM, detach `classic-data`, attach the new disk with device name
+`classic-data`, start the VM. It mounts and starts everything at boot.
+
+**If the VM is gone entirely:** `host/provision.sh` recreates it, the IP, firewall rules and
+service account; it reuses the existing `classic-data` disk if it's still there (it's never
+auto-deleted), else create `classic-data` from the latest snapshot first.
+
+Test a restore now and then (into a scratch database, or a staging VM): a backup that's never
+been restored isn't proven.
+
+## Alerts
+
+- **BetterUptime HTTP monitors** on `https://darklang.com/login` and a builtwithdark canvas:
+  the site is down or the VM is.
+- **BetterUptime heartbeat**, pinged after each nightly backup if the data disk is under 80%
+  full. A missed ping means the backup failed, the disk is filling up, or the VM is down. The
+  URL lives in instance metadata:
+  `gcloud compute instances add-metadata classic --zone us-west1-a --metadata classic-heartbeat-url=<url>`.
+- **Rollbar** for server errors, as before.
+
+## When something's wrong
+
+1. `dc ps`: a server that isn't `healthy`, or keeps restarting → `dc logs --tail 200 <server>`.
+2. Database: `dc logs --tail 100 postgres`; disk space: `df -h /mnt/classic`.
+3. Certificates: `dc logs caddy | grep -i error`. Custom domain not working → is its row in
+   `custom_domains`, and does its DNS point at the VM?
+4. Queue not draining: `dc logs queueworker`. Events are in Postgres (`events_v2`), so
+   `dc restart queueworker` is safe; on start it re-sends wake-ups for every waiting event.
+5. Memory: `docker stats --no-stream`. The VM has 8 GB; the apps peaked at 1.6 GB in load tests, and Postgres uses the rest as cache.
+6. The VM itself: GCE restarts it after a crash, and everything comes back by itself at boot
+   (`journalctl -t classic-startup` shows the boot setup).
+
+## A staging copy
+
+`VM=classic-staging host/provision.sh` creates a separate VM with its own disk, secrets,
+backups and service account: nothing it does can touch production's. Restore a backup into
+it to try something risky, and delete it afterwards.

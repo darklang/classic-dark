@@ -1,0 +1,8 @@
+env/secrets.env
+images.env
+secrets/*
+!secrets/.gitkeep
+env/soketi.env
+state/*
+!state/.gitkeep
+flags/flags.json
