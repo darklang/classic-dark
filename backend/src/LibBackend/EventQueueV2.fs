@@ -437,6 +437,37 @@ let requeueSavedEvents (canvasID : CanvasID) (handlerName : string) : Task<unit>
     return! createNotifications canvasID ids
   }
 
+/// Events still waiting in events_v2 whose handler isn't paused or blocked (paused
+/// ones are re-notified when someone unpauses them, see requeueSavedEvents).
+let loadWaitingEventIDs () : Task<List<CanvasID * EventID>> =
+  Sql.query
+    "SELECT e.canvas_id, e.id
+     FROM events_v2 e
+     WHERE NOT EXISTS (
+       SELECT 1 FROM scheduling_rules r
+       WHERE r.canvas_id = e.canvas_id
+         AND r.event_space = e.module
+         AND r.handler_name = e.name)
+     LIMIT 100000" // don't go overboard
+  |> Sql.executeAsync (fun read -> (read.uuid "canvas_id", read.uuid "id"))
+
+/// Send a fresh notification for every waiting event. events_v2 is the source of
+/// truth and the notifications are only a wake-up signal, so a lost notification
+/// (e.g. a Pub/Sub emulator restart) would otherwise leave its event stuck until
+/// someone pauses and unpauses the worker. Duplicate notifications are harmless:
+/// the queue worker's lock and "event already gone" checks handle them. Called
+/// once when the queue worker starts. Returns the number of events re-notified.
+let renotifyWaitingEvents () : Task<int> =
+  task {
+    use _span = Telemetry.child "renotifyWaitingEvents" []
+    let! rows = loadWaitingEventIDs ()
+    for KeyValue (canvasID, ids) in List.groupBy fst rows do
+      for chunk in List.chunkBySize 500 (List.map snd ids) do
+        do! createNotifications canvasID chunk
+    Telemetry.addTag "queue.renotified_count" (List.length rows)
+    return List.length rows
+  }
+
 let init () : Task<unit> =
   task {
     let! (_ : PublisherServiceApiClient) = publisher.Force()

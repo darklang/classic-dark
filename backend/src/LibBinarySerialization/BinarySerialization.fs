@@ -2,6 +2,7 @@
 module LibBinarySerialization.BinarySerialization
 
 
+open System.Buffers // ReadOnlySequence.ToArray
 open System.Threading.Tasks
 open FSharp.Control.Tasks
 
@@ -77,6 +78,73 @@ let deserializeOplist (tlid : tlid) (data : byte []) : PT.Oplist =
   wrapSerializationException tlid (fun () ->
     MessagePack.MessagePackSerializer.Deserialize(data, optionsWithZip)
     |> List.filterMap ST2PT.Op.toPT)
+
+/// The ops of a serialized oplist, still encoded: `count` msgpack values back to back.
+type RawOplist = { count : int; body : byte [] }
+
+type RawOplistFormatter() =
+  interface MessagePack.Formatters.IMessagePackFormatter<RawOplist> with
+    member _.Serialize
+      (
+        writer : byref<MessagePackWriter>,
+        value : RawOplist,
+        _options : MessagePackSerializerOptions
+      ) : unit =
+      writer.WriteArrayHeader value.count
+      writer.WriteRaw(System.ReadOnlySpan<byte>(value.body))
+
+    member _.Deserialize
+      (
+        reader : byref<MessagePackReader>,
+        _options : MessagePackSerializerOptions
+      ) : RawOplist =
+      let count = reader.ReadArrayHeader()
+      let start = reader.Position
+      for _ in 1..count do
+        reader.Skip()
+      { count = count
+        body = reader.Sequence.Slice(start, reader.Position).ToArray() }
+
+let private rawResolver =
+  Resolvers.CompositeResolver.Create(
+    [| RawOplistFormatter() :> MessagePack.Formatters.IMessagePackFormatter |],
+    [| resolver |]
+  )
+
+let private rawOptionsWithZip = optionsWithZip.WithResolver(rawResolver)
+let private rawOptionsWithoutZip = optionsWithoutZip.WithResolver(rawResolver)
+
+/// Same result as `serializeOplist tlid (deserializeOplist tlid existing @ newOps)`, without
+/// decoding the existing ops: their bytes are copied as they are. Decoding is the slow part
+/// of saving a long-edited handler (~0.1 ms per op, and such a handler has thousands).
+/// The output is the normal format (any version of the code reads it); only the LZ4 block
+/// framing can differ, so it may be a little bigger.
+let appendToSerializedOplist
+  (tlid : tlid)
+  (existing : byte [])
+  (newOps : PT.Oplist)
+  : byte [] =
+  wrapSerializationException tlid (fun () ->
+    let old =
+      MessagePack.MessagePackSerializer.Deserialize<RawOplist>(
+        existing,
+        rawOptionsWithZip
+      )
+    let newBytes =
+      MessagePack.MessagePackSerializer.Serialize(
+        List.map PT2ST.Op.toST newOps,
+        optionsWithoutZip
+      )
+    let added =
+      MessagePack.MessagePackSerializer.Deserialize<RawOplist>(
+        newBytes,
+        rawOptionsWithoutZip
+      )
+    MessagePack.MessagePackSerializer.Serialize(
+      { count = old.count + added.count; body = Array.append old.body added.body },
+      rawOptionsWithZip
+    ))
+
 
 module Test =
   let serializeOplistToJson (tlid : tlid) (oplist : PT.Oplist) : string =

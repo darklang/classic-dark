@@ -307,7 +307,10 @@ let run () : Task<unit> =
           else
             List.iter (runInBackground semaphore) notifications
         else
-          do! Task.Delay(LD.queueDelayBetweenPullsInMillis ())
+          // All slots busy: check again soon. (This used to wait the full
+          // queueDelayBetweenPullsInMillis, 1s by default, which capped a worker at about
+          // maxEvents per second, ~240 events/minute, however fast the events were.)
+          do! Task.Delay 50
 
       with
       | e ->
@@ -369,6 +372,12 @@ let main _ : int =
     |> ignore<Task>
 
     if LibBackend.Config.triggerQueueWorkers then
+      // Recover events whose wake-up notification was lost (see EQ.renotifyWaitingEvents)
+      try
+        let count = (EQ.renotifyWaitingEvents ()).Result
+        print $"Re-notified {count} waiting events"
+      with
+      | e -> Rollbar.sendException None [] e
       (run ()).Result
     else
       Telemetry.createRoot "Pointing at prodclone; will not dequeue"
