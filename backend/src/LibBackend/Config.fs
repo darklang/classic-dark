@@ -141,6 +141,22 @@ let pusherSecret = string "DARK_CONFIG_PUSHER_SECRET"
 
 let pusherCluster = string "DARK_CONFIG_PUSHER_CLUSTER"
 
+// Optional (unset = pusher.com, as before): a self-hosted Pusher-compatible server, such as
+// Soketi on the one-VM. Unset/empty/"none" means not configured, so existing deployments
+// don't need these.
+let private optionalEnv (name : string) : string option =
+  match System.Environment.GetEnvironmentVariable name with
+  | null
+  | ""
+  | "none" -> None
+  | v -> Some v
+
+/// Where the servers send events: "host:port", plain HTTP on the private network.
+let pusherServerHost = optionalEnv "DARK_CONFIG_PUSHER_SERVER_HOST"
+
+/// Where browsers connect, e.g. "wss://darklang.com/pusher" (path prefix allowed).
+let pusherBrowserUrl = optionalEnv "DARK_CONFIG_PUSHER_BROWSER_URL"
+
 
 // -------------------------
 // Queues
