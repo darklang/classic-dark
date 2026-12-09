@@ -1,0 +1,67 @@
+# Standalone install (no Google Cloud), layered on compose.yml. Use it through standalone/compose.
+# What changes from production:
+# - Caddy: standalone/Caddyfile, hostnames from site.env, a certificate per host (Let's Encrypt
+#   or Caddy's own CA) instead of a Cloud DNS wildcard; app subdomains only for real canvases;
+#   the editor's JS/CSS from this checkout's frontend build instead of Dark's bucket
+# - Pub/Sub and Cloud Storage emulators instead of Google's
+# - generated secrets (standalone/secrets.env); no Rollbar, Honeycomb, LaunchDarkly or pusher.com
+# Defaults are the laptop's: *.localhost on ports 18080/18443 with Caddy's own CA.
+x-app: &app
+  env_file: !override [env/app.env, standalone/app.env, standalone/secrets.env]
+  environment:
+    DARK_CONFIG_APISERVER_HOST: ${EDITOR_HOST:-darklang.localhost}
+    DARK_CONFIG_COOKIE_DOMAIN: .${EDITOR_HOST:-darklang.localhost}
+    DARK_CONFIG_APISERVER_STATIC_HOST: ${STATIC_HOST:-static.darklang.localhost}:${HTTPS_PORT:-18443}
+    DARK_CONFIG_BWDSERVER_HOST: ${APPS_HOST:-builtwithdark.localhost}
+    DARK_CONFIG_PUSHER_BROWSER_URL: wss://${EDITOR_HOST:-darklang.localhost}:${HTTPS_PORT:-18443}/pusher
+  volumes: !override
+    - ./standalone/flags:/home/dark/flags:ro
+  depends_on: !override
+    postgres: { condition: service_healthy }
+    pubsub: { condition: service_started }
+    fakegcs: { condition: service_started }
+
+services:
+  caddy:
+    ports: !override ["${HTTP_PORT:-18080}:80", "${HTTPS_PORT:-18443}:443"]
+    volumes: !override
+      - ./standalone/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./state:/srv/state:ro
+      - ../../backend/static:/srv/static:ro # the editor's JS/CSS (frontend build)
+      - caddy-data:/data
+      - caddy-config:/config
+    environment: !override
+      EDITOR_HOST: ${EDITOR_HOST:-darklang.localhost}
+      APPS_HOST: ${APPS_HOST:-builtwithdark.localhost}
+      STATIC_HOST: ${STATIC_HOST:-static.darklang.localhost}
+      TLS: ${TLS:-internal}
+      MAINTENANCE_BYPASS_RANGES: 192.0.2.2 # nobody bypasses the maintenance page
+  domaincheck:
+    env_file: !override [standalone/secrets.env]
+    environment:
+      PGDATABASE: classic
+      APPS_HOST: ${APPS_HOST:-builtwithdark.localhost}
+  apiserver: *app
+  bwdserver: *app
+  queueworker: *app
+  cronchecker: *app
+  exechost: *app
+  postgres:
+    env_file: !override [standalone/secrets.env]
+  soketi:
+    env_file: !override [standalone/secrets.env]
+
+  pubsub:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    command: ["gcloud", "beta", "emulators", "pubsub", "start", "--host-port=0.0.0.0:8085", "--project=standalone"]
+    networks: [backend]
+    restart: unless-stopped
+  fakegcs:
+    image: fsouza/fake-gcs-server:1.49
+    command: ["-scheme", "http", "-port", "4443", "-public-host", "fakegcs:4443"]
+    networks: [backend]
+    restart: unless-stopped
+    volumes: [traces:/storage]
+
+volumes:
+  traces:

@@ -1,0 +1,4 @@
+# Profiling overlay (local only): Postgres with pg_stat_statements.
+services:
+  postgres:
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track=all"]

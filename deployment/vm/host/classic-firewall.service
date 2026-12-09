@@ -1,0 +1,12 @@
+[Unit]
+Description=Dark Classic host firewall (DOCKER-USER + INPUT rules)
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/mnt/classic/vm/host/firewall.sh
+
+[Install]
+WantedBy=multi-user.target

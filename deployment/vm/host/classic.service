@@ -1,0 +1,16 @@
+[Unit]
+Description=Dark Classic (docker compose)
+Requires=docker.service classic-firewall.service
+After=docker.service classic-firewall.service network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/mnt/classic/vm
+ExecStart=/usr/bin/docker compose -p classic --env-file images.env up -d --remove-orphans
+ExecStartPost=/mnt/classic/vm/host/firewall.sh
+ExecStop=/usr/bin/docker compose -p classic --env-file images.env stop
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

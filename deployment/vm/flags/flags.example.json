@@ -1,0 +1,74 @@
+{
+  "flags": {
+    "traces-sampling-rule": {
+      "key": "traces-sampling-rule",
+      "version": 1,
+      "on": true,
+      "variations": [
+        "sample-all",
+        "sample-none",
+        "sample-all-with-telemetry",
+        "sample-one-in-50",
+        "sample-one-in-250",
+        "sample-one-in-100000",
+        "sample-one-in-500000",
+        "sample-all-to-cloud-storage",
+        "sample-one-in-5000"
+      ],
+      "fallthrough": {
+        "variation": 0
+      },
+      "offVariation": 0,
+      "targets": []
+    },
+    "telemetry-sample-percentage": {
+      "key": "telemetry-sample-percentage",
+      "version": 1,
+      "on": true,
+      "variations": [
+        100,
+        50,
+        30,
+        20,
+        5
+      ],
+      "fallthrough": {
+        "variation": 3
+      },
+      "offVariation": 0,
+      "targets": []
+    },
+    "queue-max-concurrent-events-per-worker": {
+      "key": "queue-max-concurrent-events-per-worker",
+      "version": 1,
+      "on": true,
+      "variations": [
+        4,
+        8,
+        12,
+        16,
+        24,
+        0
+      ],
+      "fallthrough": {
+        "variation": 3
+      },
+      "offVariation": 1,
+      "targets": []
+    },
+    "queue-delay-between-pubsub-pulls-in-millis": {
+      "key": "queue-delay-between-pubsub-pulls-in-millis",
+      "version": 1,
+      "on": true,
+      "variations": [
+        1000,
+        2000
+      ],
+      "fallthrough": {
+        "variation": 0
+      },
+      "offVariation": 0,
+      "targets": []
+    }
+  }
+}

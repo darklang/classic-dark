@@ -1,0 +1,7 @@
+[Unit]
+Description=Dark Classic nightly backup
+[Timer]
+OnCalendar=*-*-* 07:00:00 UTC
+Persistent=true
+[Install]
+WantedBy=timers.target

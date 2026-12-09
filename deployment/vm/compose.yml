@@ -1,0 +1,190 @@
+# Dark Classic on one VM: production-shaped compose file.
+#
+#   docker compose -p classic --env-file images.env up -d   (on the VM; classic.service does this)
+#   standalone/compose up -d                                  (no Google Cloud: laptop or own server)
+#
+# Replaces: GKE (apiserver, bwdserver, queueworker, cronchecker, exechost, tunnel2,
+# the apiserver nginx sidecar, the custom-domain nginx-ingress and cert-manager),
+# the Google load balancers, Cloud SQL and its proxy sidecars.
+# See README.md for the network/security model.
+
+x-fsharp: &fsharp
+  restart: unless-stopped
+  env_file: [env/app.env, env/secrets.env]
+  environment:
+    DARK_CONFIG_DB_HOST: postgres
+    # Workstation GC: ~2/3 less memory than .NET's server GC, plenty fast at our load
+    # (measured in load tests, Dec 2026).
+    DOTNET_gcServer: "0"
+    DOTNET_gcConcurrent: "1"
+  read_only: true
+  tmpfs:
+    - /home/dark/gcp-rundir:uid=1000,gid=1000,mode=0755
+    - /tmp
+  volumes:
+    # Feature flags (replaces LaunchDarkly): edit flags/flags.json on the VM; picked up in seconds.
+    # A directory mount, so editors that save by replacing the file are seen too.
+    - ./flags:/home/dark/flags:ro
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  stop_grace_period: 35s
+  depends_on:
+    postgres: { condition: service_healthy }
+    tunnel2: { condition: service_started }
+  logging: &logging
+    driver: json-file
+    options: { max-size: "50m", max-file: "5" }
+
+services:
+  # ---------------------------------------------------------------- edge
+  caddy:
+    build: ./caddy
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./state:/srv/state:ro      # maintenance switch (scripts/maintenance)
+      - caddy-data:/data
+      - caddy-config:/config
+      - ./secrets/clouddns-dns01.json:/secrets/clouddns-dns01.json:ro
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/clouddns-dns01.json
+      GCP_PROJECT: balmy-ground-195100
+      ACME_EMAIL: ops@darklang.com
+    networks: [edge, egress-edge]
+    logging: *logging
+
+  domaincheck:
+    # Caddy's on-demand TLS "ask" endpoint: only issue certs for hosts in custom_domains.
+    build: ./domaincheck
+    restart: unless-stopped
+    env_file: [env/secrets.env]
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${DB_NAME:-postgres}
+    read_only: true
+    cap_drop: [ALL]
+    depends_on: { postgres: { condition: service_healthy } }
+    networks: [edge, backend]
+    logging: *logging
+
+  # ---------------------------------------------------------------- editor real-time
+  soketi:
+    # Self-hosted, Pusher-compatible server for the editor's live updates (replaces pusher.com).
+    # Apps publish to soketi:6001 over the internal network; browsers reach it through Caddy at
+    # wss://darklang.com/pusher. Needs no internet access.
+    image: quay.io/soketi/soketi:1.6-16-debian
+    restart: unless-stopped
+    env_file: [env/soketi.env]
+    environment:
+      SOKETI_DEFAULT_APP_ENABLE_CLIENT_MESSAGES: "false"
+      SOKETI_METRICS_ENABLED: "false"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [edge, backend]
+    logging: *logging
+
+  # ---------------------------------------------------------------- apps
+  apiserver:
+    <<: *fsharp
+    image: ${REGISTRY}/gcp-fsharp-apiserver:${VERSION:?set VERSION (images.env, or standalone/site.env)}
+    networks: [edge, backend, tunnel, egress-apps]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9002/k8s/readinessProbe"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+
+  bwdserver:
+    <<: *fsharp
+    image: ${REGISTRY}/gcp-fsharp-bwdserver:${VERSION:?set VERSION (images.env, or standalone/site.env)}
+    networks: [edge, backend, tunnel, egress-apps]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:11002/k8s/readinessProbe"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+
+  queueworker:
+    <<: *fsharp
+    image: ${REGISTRY}/gcp-fsharp-queueworker:${VERSION:?set VERSION (images.env, or standalone/site.env)}
+    networks: [backend, tunnel, egress-apps]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:13002/k8s/readinessProbe"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+
+  cronchecker:
+    # Must be exactly one instance (enqueueing isn't locked).
+    <<: *fsharp
+    image: ${REGISTRY}/gcp-fsharp-cronchecker:${VERSION:?set VERSION (images.env, or standalone/site.env)}
+    read_only: false # its entrypoint script writes to ~/.bashrc
+    cap_drop: []     # it uses sudo to create the rundir
+    security_opt: []
+    networks: [backend, tunnel, egress-apps]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:12002/k8s/readinessProbe"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+
+  exechost:
+    # Ops shell: `docker compose exec exechost ./app/ExecHost migrations run`
+    <<: *fsharp
+    image: ${REGISTRY}/gcp-exechost:${VERSION:?set VERSION (images.env, or standalone/site.env)}
+    command: ["sleep", "infinity"]
+    networks: [backend, egress-apps]
+
+  # ---------------------------------------------------------------- user-code egress
+  tunnel2:
+    # SOCKS5 proxy that ALL user-code HTTP goes through. host/firewall.sh pins its IPs
+    # and blocks it from private ranges, the metadata server and non-80/443 host ports.
+    image: ${REGISTRY}/tunnel2:${VERSION:?set VERSION (images.env, or standalone/site.env)}
+    restart: unless-stopped
+    dns: [8.8.8.8, 8.8.4.4]
+    networks:
+      tunnel: { ipv4_address: 172.30.1.2 }
+      egress-tunnel: { ipv4_address: 172.30.2.2 }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "5", "--proxy", "socks5h://localhost:1080", "https://www.google.com"]
+      interval: 60s
+      timeout: 10s
+    logging: *logging
+
+  # ---------------------------------------------------------------- database
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    shm_size: 1g
+    env_file: [env/secrets.env] # POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    stop_grace_period: 60s
+    logging: *logging
+
+networks:
+  edge: { internal: true }  # caddy <-> apiserver/bwdserver/domaincheck
+  backend: { internal: true }  # apps <-> postgres
+  tunnel:                                             # executors -> tunnel2 (SOCKS) only
+    internal: true
+    ipam: { config: [{ subnet: 172.30.1.0/24 }] }
+  egress-tunnel:                                      # tunnel2 -> internet (filtered by host/firewall.sh)
+    ipam: { config: [{ subnet: 172.30.2.0/24 }] }
+  egress-apps:                                        # apps -> SaaS (Honeycomb, Rollbar, LD, Pusher, GCS, Pub/Sub)
+    ipam: { config: [{ subnet: 172.30.3.0/24 }] }
+  egress-edge:                                        # caddy -> ACME, Cloud DNS, GCS buckets
+    ipam: { config: [{ subnet: 172.30.4.0/24 }] }
+
+volumes:
+  pgdata:
+  caddy-data:
+  caddy-config:

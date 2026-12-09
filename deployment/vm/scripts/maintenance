@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Show (or stop showing) the maintenance page on every site: scripts/maintenance on|off|status
+# Caddy checks for state/maintenance on each request, so this takes effect immediately.
+set -euo pipefail
+cd "$(dirname "$0")/.." || exit 1
+case "${1:-status}" in
+  on) touch state/maintenance && echo "maintenance page ON" ;;
+  off) rm -f state/maintenance && echo "maintenance page OFF" ;;
+  status) if [[ -e state/maintenance ]]; then echo "maintenance page ON"; else echo "maintenance page OFF"; fi ;;
+  *) echo "usage: $0 on|off|status" >&2; exit 2 ;;
+esac

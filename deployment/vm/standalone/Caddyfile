@@ -1,0 +1,76 @@
+# Standalone install: production's routing (caddy/Caddyfile) with hostnames from site.env and
+# a certificate per host, issued on first visit: Let's Encrypt when TLS is an email address,
+# Caddy's own CA when TLS=internal (the laptop). Only hosts domaincheck approves get one:
+# existing canvases under APPS_HOST and rows in custom_domains.
+{
+	# Run the maintenance check before any routing (see the maintenance snippet).
+	order route first
+	on_demand_tls {
+		ask http://domaincheck:8080/check
+	}
+}
+
+# Maintenance page: while state/maintenance exists (scripts/maintenance on|off), every site
+# answers 503 + Retry-After instead of proxying. No reload needed.
+(maintenance) {
+	@maintenance {
+		file {
+			root /srv/state
+			try_files /maintenance
+		}
+		not remote_ip {$MAINTENANCE_BYPASS_RANGES:private_ranges}
+	}
+	route @maintenance {
+		header Retry-After 3600
+		respond "Dark is down for planned maintenance and will be back shortly. Your data and apps are safe." 503
+	}
+}
+
+{$EDITOR_HOST} {
+	import maintenance
+	tls {$TLS}
+	handle_path /pusher/* {
+		reverse_proxy soketi:6001
+	}
+	@apiserver path_regexp apiserver (/a/|/api/|/login|/logout|/check-apiserver)
+	handle @apiserver {
+		# Host without the port, else the session cookie gets domain=host:port (non-443 ports)
+		reverse_proxy apiserver:9001 {
+			header_up Host {host}
+		}
+	}
+	handle {
+		reverse_proxy bwdserver:11001 {
+			header_up Host ops-corpsite.{$APPS_HOST}
+			header_up X-Forwarded-Proto https
+		}
+	}
+}
+
+# The editor's JS/CSS, from this checkout's frontend build (backend/static; see README).
+{$STATIC_HOST} {
+	import maintenance
+	tls {$TLS}
+	header Access-Control-Allow-Origin *
+	root * /srv/static
+	file_server
+}
+
+# Canvases (<canvas>.APPS_HOST) and custom domains, over https and plain http (bwdserver
+# redirects http to https unless the itest overlay is on).
+{$APPS_HOST}, *.{$APPS_HOST}, http://{$APPS_HOST}, http://*.{$APPS_HOST} {
+	import maintenance
+	tls {$TLS} {
+		on_demand
+	}
+	reverse_proxy bwdserver:11001
+}
+
+# (A separate block: Caddy refuses one block mixing these names with the catch-all.)
+https:// {
+	import maintenance
+	tls {$TLS} {
+		on_demand
+	}
+	reverse_proxy bwdserver:11001
+}

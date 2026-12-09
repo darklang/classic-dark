@@ -1,0 +1,14 @@
+# Laptop testing overlay: the dev/test accounts (dark/what etc., so NEVER on a real server),
+# test routes with the Playwright tests' starting canvases (backend/test_appdata), and
+# plain-http apps, which the tests call. Production keeps all of these off.
+services:
+  apiserver:
+    environment:
+      DARK_CONFIG_CREATE_ACCOUNTS: "y"
+      DARK_CONFIG_ALLOW_TEST_ROUTES: "y"
+    volumes:
+      # The tests load their starting canvases from here (and re-save them, as in CI).
+      - ../../backend/test_appdata:/home/dark/backend/test_appdata
+  bwdserver:
+    environment:
+      DARK_CONFIG_USE_HTTPS: "n"
