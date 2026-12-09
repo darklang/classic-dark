@@ -110,6 +110,17 @@
       const heapioID = "{{HEAPIO_ID}}";
       const rollbarConfig = {{ROLLBARCONFIG}};
       const pusherConfig = {{PUSHERCONFIG}};
+      // Self-hosted Pusher (Soketi): the editor's bundled pusher-js always dials
+      // ws-<cluster>.pusher.com, so point those sockets at our own server instead.
+      // Only active when the server sets pusherConfig.browserUrl.
+      if (pusherConfig.browserUrl) {
+        const PusherHosted = /^wss?:\/\/ws-[a-z0-9-]+\.pusher\.com(:\d+)?/;
+        window.WebSocket = class extends window.WebSocket {
+          constructor(url, protocols) {
+            super(String(url).replace(PusherHosted, pusherConfig.browserUrl), protocols);
+          }
+        };
+      }
       const complete = {{ALLFUNCTIONS}};
       const userContentHost = "{{USER_CONTENT_HOST}}";
       const environmentName = "{{ENVIRONMENT_NAME}}";

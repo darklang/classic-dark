@@ -139,7 +139,7 @@ let addRoutes
 let configureStaticContent (app : IApplicationBuilder) : IApplicationBuilder =
   if Config.apiServerServeStaticContent then
     let contentTypeProvider = FileExtensionContentTypeProvider()
-    // See also scripts/deployment/_push-assets-to-cdn
+    // See also deployment/ci/_push-assets-to-cdn
     contentTypeProvider.Mappings[ ".wasm" ] <- "application/wasm"
     contentTypeProvider.Mappings[ ".pdb" ] <- "text/plain"
     contentTypeProvider.Mappings[ ".dll" ] <- "application/octet-stream"

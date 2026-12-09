@@ -514,16 +514,17 @@ let deleteToplevelForever (meta : Meta) (tlid : tlid) : Task<unit> =
 
 /// Save just the TLIDs listed (a canvas may load more tlids to support
 /// calling/testing these TLs, even though those TLs do not need to be updated)
-let saveTLIDs
+/// Like saveTLIDs, but with each oplist already serialized
+let saveTLIDsSerialized
   (meta : Meta)
-  (oplists : List<tlid * PT.Oplist * PT.Toplevel.T * Deleted>)
+  (oplists : List<tlid * byte [] * PT.Toplevel.T * Deleted>)
   : Task<unit> =
   try
     // Use ops rather than just set of toplevels, because toplevels may
     // have been deleted or undone, and therefore not appear, but it's
     // important to record them.
     oplists
-    |> Task.iterInParallel (fun (tlid, oplist, tl, deleted) ->
+    |> Task.iterInParallel (fun (tlid, serializedOplist, tl, deleted) ->
       task {
         let string2option (s : string) : Option<string> =
           if s = "" then None else Some s
@@ -570,7 +571,6 @@ let saveTLIDs
           | PT.Toplevel.TLType _ -> None
           | PT.Toplevel.TLFunction _ -> None
 
-        let serializedOplist = BinarySerialization.serializeOplist tlid oplist
         let serializedOplistCache = BinarySerialization.serializeToplevel tl
 
         let deleted =
@@ -619,6 +619,15 @@ let saveTLIDs
   with
   | e ->
     Exception.reraiseAsPageable "canvas save failed" [ "canvasName", meta.name ] e
+
+let saveTLIDs
+  (meta : Meta)
+  (oplists : List<tlid * PT.Oplist * PT.Toplevel.T * Deleted>)
+  : Task<unit> =
+  oplists
+  |> List.map (fun (tlid, oplist, tl, deleted) ->
+    (tlid, BinarySerialization.serializeOplist tlid oplist, tl, deleted))
+  |> saveTLIDsSerialized meta
 
 
 type HealthCheckResult =

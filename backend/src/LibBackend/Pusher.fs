@@ -15,6 +15,17 @@ let pusherClient : Lazy<PusherServer.Pusher> =
     (let options = PusherServer.PusherOptions()
      options.Cluster <- Config.pusherCluster
      options.Encrypted <- true
+     // Self-hosted (Soketi) instead of pusher.com. Set after Cluster, which sets HostName.
+     match Config.pusherServerHost with
+     | Some hostAndPort ->
+       let host, port =
+         match hostAndPort.Split ':' with
+         | [| h; p |] -> h, int p
+         | _ -> hostAndPort, 80
+       options.HostName <- host
+       options.Port <- port
+       options.Encrypted <- false
+     | None -> ()
      // Use the raw serializer and expect everywhere to serialize appropriately
      options.set_JsonSerializer (PusherServer.RawBodySerializer())
 
@@ -93,4 +104,8 @@ type JsConfig = { enabled : bool; key : string; cluster : string }
 
 let jsConfigString =
   // CLEANUP use JSON serialization
-  $"{{enabled: true, key: '{Config.pusherKey}', cluster: '{Config.pusherCluster}'}}"
+  let browserUrl =
+    match Config.pusherBrowserUrl with
+    | Some url -> $", browserUrl: '{url}'"
+    | None -> ""
+  $"{{enabled: true, key: '{Config.pusherKey}', cluster: '{Config.pusherCluster}'{browserUrl}}}"

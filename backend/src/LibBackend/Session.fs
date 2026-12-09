@@ -27,11 +27,15 @@ let csrfHeader = "X-CSRF-Token"
 /// <remarks>
 /// By default, you should be using CSRF - the only exception is for GETs
 /// </remarks>
+// Note on `@key::bpchar` below: session_key is character(40). Npgsql sends the key as text, and
+// comparing character(n) to text makes Postgres cast every row (session_key::text = $1), which
+// can't use session_key_idx: every editor request scanned the whole session table. Casting the
+// parameter instead keeps the index. (bpchar without a length, so nothing is truncated.)
 let getNoCSRF (key : string) : Task<Option<T>> =
   Sql.query
     "SELECT expire_date, session_data
      FROM session
-     WHERE session_key = @key"
+     WHERE session_key = @key::bpchar"
   |> Sql.parameters [ "key", Sql.string key ]
   |> Sql.executeRowOptionAsync (fun read ->
     let serializedData = read.string "session_data"
@@ -77,6 +81,6 @@ let clear (key : string) : Task<unit> =
   Sql.query
     "DELETE
      FROM session
-     WHERE session_key = @key"
+     WHERE session_key = @key::bpchar"
   |> Sql.parameters [ "key", Sql.string key ]
   |> Sql.executeStatementAsync

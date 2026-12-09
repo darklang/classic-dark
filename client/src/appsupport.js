@@ -68,7 +68,14 @@ if (unsupportedBrowser) {
 // Analytics
 // ---------------------------
 require("../static/vendor/heapio.js");
-heapio.load(heapioID);
+if (heapioID && heapioID !== "none") {
+  heapio.load(heapioID);
+} else {
+  // No Heap ID (e.g. a self-hosted install): load nothing, and make the calls below no-ops.
+  ["addUserProperties", "identify", "track"].forEach(
+    m => (heapio[m] = () => {}),
+  );
+}
 heapio.identify(userID);
 heapio.addUserProperties({
   handle: username,

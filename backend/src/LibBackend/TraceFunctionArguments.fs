@@ -43,7 +43,8 @@ let storeMany
       |> ResizeArray.toList
 
     LibService.DBConnection.connect ()
-    |> Sql.executeTransactionAsync [ ("INSERT INTO function_arguments
+    |> Sql.executeTransactionAsync [ (TraceInputs.asyncCommitStatement, [ [] ])
+                                     ("INSERT INTO function_arguments
              (canvas_id, trace_id, tlid, timestamp, arguments_json)
            VALUES
              (@canvasID, @traceID, @tlid, @timestamp, @args)",

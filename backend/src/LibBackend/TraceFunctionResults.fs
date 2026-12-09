@@ -78,10 +78,11 @@ let storeMany
           "hashVersion", Sql.int ReprHash.currentHashVersion
           ("value", result |> ReprDeprecated.toInternalRoundtrippableV0 |> Sql.string) ])
     LibService.DBConnection.connect ()
-    |> Sql.executeTransactionAsync [ "INSERT INTO function_results_v3
+    |> Sql.executeTransactionAsync [ (TraceInputs.asyncCommitStatement, [ [] ])
+                                     ("INSERT INTO function_results_v3
           (canvas_id, trace_id, tlid, fnname, id, hash, hash_version, timestamp, value)
           VALUES (@canvasID, @traceID, @tlid, @fnName, @id, @hash, @hashVersion, @timestamp, @value)",
-                                     transactionData ]
+                                      transactionData) ]
     |> Task.map ignore<List<int>>
 
 

@@ -64,6 +64,13 @@ let throttled : CanvasID = System.Guid.Parse "730b77ce-f505-49a8-80c5-8cabb481d6
 // We store a set of events for each canvas. The events may or may not
 // belong to a toplevel. We provide a list in advance so that they can
 // be partitioned effectively. Returns the DB-assigned event timestamp.
+/// Trace writes don't wait for the disk to confirm their commit (synchronous_commit off,
+/// for that transaction only). Postgres still writes them within a fraction of a second;
+/// a VM crash could lose the last fraction of a second of traces, never corrupt anything.
+/// Every request writes a trace, so waiting on the disk was the main limit for a busy app.
+/// Users' data and code are unaffected.
+let asyncCommitStatement = "SELECT set_config('synchronous_commit', 'off', true)"
+
 let storeEvent
   (canvasID : CanvasID)
   (traceID : AT.TraceID.T)
@@ -73,10 +80,13 @@ let storeEvent
   if canvasID = throttled then
     Task.FromResult(NodaTime.Instant.now ())
   else
+    // Async commit, see asyncCommitStatement. (set_config in the FROM clause applies to
+    // this statement's own transaction.)
     Sql.query
       "INSERT INTO stored_events_v2
       (canvas_id, trace_id, module, path, modifier, timestamp, value)
-      VALUES (@canvasID, @traceID, @module, @path, @modifier, CURRENT_TIMESTAMP, @value)
+      SELECT @canvasID, @traceID, @module, @path, @modifier, CURRENT_TIMESTAMP, @value
+      FROM (SELECT set_config('synchronous_commit', 'off', true)) AS async_commit
       RETURNING timestamp"
     |> Sql.parameters [ "canvasID", Sql.uuid canvasID
                         "traceID", Sql.traceID traceID

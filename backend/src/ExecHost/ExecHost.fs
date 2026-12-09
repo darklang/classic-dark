@@ -45,6 +45,35 @@ let emergencyLogin (username : string) : Task<unit> =
     return ()
   }
 
+/// Create (or update) an admin account that logs in with a password. Reads the password
+/// from stdin so it doesn't end up in shell history. For self-hosted installs, which
+/// don't use login.darklang.com.
+let addUser (username : string) (email : string) : Task<int> =
+  task {
+    let password =
+      (System.Console.In.ReadLine() |> Option.ofObj |> Option.defaultValue "").Trim()
+    if String.length password < 8 then
+      print "Password (read from stdin) must be at least 8 characters"
+      return 1
+    else
+      let! result =
+        try
+          LibBackend.Account.upsertAdmin
+            { username = UserName.create username
+              password = LibBackend.Password.fromPlaintext password
+              email = email
+              name = username }
+        with
+        | e -> Task.FromResult(Error e.Message)
+      match result with
+      | Ok () ->
+        print $"User {username} can now log in"
+        return 0
+      | Error e ->
+        print $"Could not add user: {e}"
+        return 1
+  }
+
 /// Send multiple messages to Rollbar, to ensure our usage is generally OK
 let triggerRollbar () : unit =
   let tags = [ "int", 6 :> obj; "string", "string"; "float", -0.6; "bool", true ]
@@ -72,6 +101,7 @@ let triggerPagingRollbar () : int =
 let help () : unit =
   [ "USAGE:"
     "  ExecHost emergency-login <user>"
+    "  ExecHost add-user <user> <email>   (password on stdin)"
     "  ExecHost migrations list"
     "  ExecHost migrations run"
     "  ExecHost trigger-rollbar"
@@ -83,6 +113,7 @@ let help () : unit =
 
 type Options =
   | EmergencyLogin of string
+  | AddUser of string * string
   | MigrationList
   | MigrationsRun
   | TriggerRollbar
@@ -95,6 +126,7 @@ type Options =
 let parse (args : string []) : Options =
   match args with
   | [| "emergency-login"; username |] -> EmergencyLogin username
+  | [| "add-user"; username; email |] -> AddUser(username, email)
   | [| "migrations"; "list" |] -> MigrationList
   | [| "migrations"; "run" |] -> MigrationsRun
   | [| "trigger-rollbar" |] -> TriggerRollbar
@@ -107,6 +139,7 @@ let parse (args : string []) : Options =
 let usesDB (options : Options) =
   match options with
   | EmergencyLogin _
+  | AddUser _
   | MigrationList
   | MigrationsRun -> true
   | TriggerRollbar
@@ -146,6 +179,8 @@ let run (options : Options) : Task<int> =
       Rollbar.notify "emergencyLogin called" [ "username", username ]
       do! emergencyLogin username
       return 0
+
+    | AddUser (username, email) -> return! addUser username email
 
     | MigrationList ->
       listMigrations ()

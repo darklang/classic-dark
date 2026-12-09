@@ -18,8 +18,25 @@ module Internal =
 
   let client =
     lazy
-      (match Config.launchDarklyApiKey with
-       | Some key ->
+      (match Config.launchDarklyFlagsFile, Config.launchDarklyApiKey with
+       | Some path, _ ->
+         print $"Configuring LD from flags file {path}"
+         let config =
+           Configuration
+             .Builder("flags-file")
+             .DataSource(
+               Integrations.FileData.DataSource().FilePaths(path).AutoUpdate(true)
+             )
+             // Nothing goes to LaunchDarkly: no analytics events, no diagnostics
+             .Events(
+               Components.NoEvents
+             )
+             .DiagnosticOptOut(true)
+             .StartWaitTime(System.TimeSpan.FromSeconds(5))
+             .Logging(Components.NoLogging)
+             .Build()
+         new LdClient(config)
+       | None, Some key ->
          print "Configuring LD"
          let config =
            Configuration
@@ -30,7 +47,7 @@ module Internal =
              .Logging(Components.NoLogging)
              .Build()
          new LdClient(config)
-       | None ->
+       | None, None ->
          let config =
            Configuration
              .Builder("test")
