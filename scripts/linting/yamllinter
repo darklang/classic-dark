@@ -4,7 +4,7 @@
 set -euo pipefail
 
 function check {
-  if [[ "$1" == *"services/"* && "$1" != *"/services/honeycomb-agent/config.yaml" && $(basename "$1") != "shipit.yaml" ]]; then
+  if [[ "$1" == *"deployment/gke/services/"* && "$1" != *"/services/honeycomb-agent/config.yaml" && $(basename "$1") != "shipit.yaml" ]]; then
     echo "kubeconform $1"
     echo "$1" | check_k8s_files
   else
@@ -13,8 +13,8 @@ function check {
 }
 
 all_k8s_files() {
-  find services/* \
-    -path services/honeycomb-agent/config.yaml -prune \
+  find deployment/gke/services/* \
+    -path deployment/gke/services/honeycomb-agent/config.yaml -prune \
     -o -name "shipit.yaml" -prune \
     -o -type f -name "*.yaml" -print
 }
@@ -26,7 +26,7 @@ check_k8s_files() {
       -kubernetes-version 1.22.9 \
       -skip CustomResourceDefinition \
       -schema-location default \
-      -schema-location 'scripts/linting/crd-schemas/{{ .ResourceKind }}_{{ .ResourceAPIVersion }}.json'
+      -schema-location 'deployment/gke/crd-schemas/{{ .ResourceKind }}_{{ .ResourceAPIVersion }}.json'
 }
 
 all_yaml_files() {

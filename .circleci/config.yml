@@ -78,7 +78,7 @@ commands:
           when: on_fail
           command: |
             if [[ "${CIRCLE_BRANCH}" = "main" ]]; then
-              ./scripts/deployment/deploy-lock-one-remove
+              ./deployment/ci/deploy-lock-one-remove
             fi
 
   ##########################
@@ -153,10 +153,10 @@ commands:
       - regenerate-etags
       - store_artifacts: { path: backend/static/etags.json }
       - run: scripts/build/compile-project shipit
-      - run: scripts/deployment/shipit containers build --save-manifest=gcr-image-ids.json
+      - run: deployment/gke/shipit containers build --save-manifest=gcr-image-ids.json
       - run: cat gcr-image-ids.json
       # Test them
-      - run: scripts/deployment/shipit release prepare --arg CHANGE_CAUSE="test" --manifest=gcr-image-ids.json
+      - run: deployment/gke/shipit release prepare --arg CHANGE_CAUSE="test" --manifest=gcr-image-ids.json
 
   ##########################
   # Google Cloud
@@ -180,7 +180,7 @@ commands:
       - run:
           name: Auth with Kubernetes
           command: |
-            ./scripts/production/gcp-authorize-kubectl
+            ./deployment/gke/production/gcp-authorize-kubectl
 
   auth-gcr:
     steps:
@@ -321,7 +321,7 @@ jobs:
       - run: scripts/linting/yamllinter
       - run: scripts/formatting/format check
       - run: scripts/build/compile-project shipit
-      - run: scripts/deployment/shipit validate
+      - run: deployment/gke/shipit validate
       - slack-notify-job-failure
       - deploy-lock-remove-on-fail
 
@@ -332,7 +332,7 @@ jobs:
       - auth-with-gcp: { background: false }
       - auth-kubernetes
       - run: scripts/build/compile-project shipit
-      - run: scripts/deployment/shipit manual diff > /dev/null 2>&1
+      - run: deployment/gke/shipit manual diff > /dev/null 2>&1
       - slack-notify-job-failure
       - deploy-lock-remove-on-fail
 
@@ -341,7 +341,7 @@ jobs:
     steps:
       - darkcheckout
       - prep-container-creation
-      - run: bash -c scripts/linting/test-honeycomb-config.sh
+      - run: bash -c deployment/gke/test-honeycomb-config.sh
       - slack-notify-job-failure
       - deploy-lock-remove-on-fail
 
@@ -409,7 +409,7 @@ jobs:
       - persist_to_workspace:
           root: "."
           paths: ["gcr-image-ids.json"]
-      - run: scripts/deployment/shipit containers push
+      - run: deployment/gke/shipit containers push
       - slack-notify-job-failure
       - deploy-lock-remove-on-fail
 
@@ -422,7 +422,7 @@ jobs:
       - attach_workspace: { at: "." }
       - show-large-files-and-directories
       - regenerate-etags
-      - run: scripts/deployment/_push-assets-to-cdn
+      - run: deployment/ci/_push-assets-to-cdn
       - slack-notify-job-failure
       - deploy-lock-remove-on-fail
 
@@ -434,7 +434,7 @@ jobs:
     executor: in-container
     steps:
       - darkcheckout
-      - run: scripts/deployment/deploy-lock-one-add
+      - run: deployment/ci/deploy-lock-one-add
       - slack-notify-job-failure
       - deploy-lock-remove-on-fail
 
@@ -449,7 +449,7 @@ jobs:
       - attach_workspace: { at: "." }
       - show-large-files-and-directories
       # deploy lock is removed as part of the gke-deploy script
-      - run: scripts/deployment/gke-deploy --manifest=gcr-image-ids.json
+      - run: deployment/gke/gke-deploy --manifest=gcr-image-ids.json
       - slack-notify-deploy
       - deploy-lock-remove-on-fail
 

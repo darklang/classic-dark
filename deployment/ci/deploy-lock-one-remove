@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+. ./scripts/devcontainer/_assert-in-container "$0" "$@"
+
+# Remove the deploy lock for this commit
+
+set -euo pipefail
+
+LOCKNAME=$(./deployment/ci/deploy-lock-one-get-name)
+
+./deployment/ci/_deploy-lock-request "/${LOCKNAME}" DELETE | jq -r .

@@ -30,7 +30,7 @@ Paul.
 ## Make it accessible to containers
 
 To add the secret to a container, add an `env` stanza to the kubernetes
-templates in services/\*\*/\*.yaml.
+templates in deployment/gke/services/\*\*/\*.yaml.
 
 For example:
 
@@ -53,7 +53,7 @@ via `ui.html`, which has values filled in from `Ui.fs`.
 
 ## Non-secret configuration
 
-Non-secret config should be stored in `config/gke-builtwithdark` (substitude
+Non-secret config should be stored in `deployment/gke/config/gke-builtwithdark` (substitude
 dev, etc, for gke-builtwithdark), and passed from there into production. You
 should leave placeholders for the values loaded from kubernetes (the dynamic
 configs are loaded last, and will overwrite the config-file config).

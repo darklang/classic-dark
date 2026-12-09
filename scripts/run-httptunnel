@@ -3,7 +3,7 @@
 
 set -euo pipefail
 
-TUNNEL_DAEMON_EXE="containers/tunnel2/tunnel2-daemon"
+TUNNEL_DAEMON_EXE="deployment/images/tunnel2/tunnel2-daemon"
 
 # tunnel cleanup
 echo "pkill tunnel"

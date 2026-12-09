@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+. ./scripts/devcontainer/_assert-in-container "$0" "$@"
+
+set -euo pipefail
+
+# Manually deploy a single service to dark. Lighter weight version of gke-deploy
+# aimed to be used by a human to deploy a subset of services that they're watching go
+# out
+
+services=( "$@" )
+manifest="manual-deploy-manifest"
+CHANGE_CAUSE="manual deploy ; orig-time: $(date); git-commit: $(git rev-parse --short HEAD)"
+
+echo -e "\n\nservices: ${services[*]}"
+
+echo -e "\n\nauthorizing"
+./deployment/gke/production/gcp-authorize-kubectl
+gcloud auth configure-docker --quiet
+
+echo -e "\n\nvalidation"
+
+set -x
+./deployment/gke/shipit validate "${services[*]}"
+
+echo -e "\n\nbuilding containers"
+./deployment/gke/shipit containers build --save-manifest=$manifest "${services[*]}"
+
+echo -e "\n\npushing containers"
+./deployment/gke/shipit containers push "${services[*]}"
+
+for s in "${services[@]}"; do
+  echo -e "\n\napplying manual settings for $s"
+  ./deployment/gke/shipit manual apply "$s" --dry-run=server
+  ./deployment/gke/shipit manual apply "$s"
+done
+
+echo -e "\n\ndeploying release"
+./deployment/gke/shipit release push --manifest=$manifest --arg CHANGE_CAUSE="${CHANGE_CAUSE}" "${services[*]}" --dry-run=client
+./deployment/gke/shipit release push --manifest=$manifest --arg CHANGE_CAUSE="${CHANGE_CAUSE}" "${services[*]}" --dry-run=server
+./deployment/gke/shipit release push --manifest=$manifest --arg CHANGE_CAUSE="${CHANGE_CAUSE}" "${services[*]}"
+
+echo -e "\n\nnotify telemetry"
+./deployment/ci/_notify-deployment-rollbar "${CHANGE_CAUSE}"
+./deployment/ci/_notify-deployment-honeycomb "${CHANGE_CAUSE}"

@@ -15,7 +15,7 @@ client, backend, shipit, all.
 declare -A files
 files["backend"]="backend/global.json"
 files["client"]="package.json client/src/Types.res client/styles/app.scss client/test/ast_test.res"
-files["shipit"]="scripts/deployment/requirements.txt scripts/deployment/shipit"
+files["shipit"]="deployment/gke/requirements.txt deployment/gke/shipit"
 for v in "${files[@]}"; do
   files["all"]+=" $v"
 done

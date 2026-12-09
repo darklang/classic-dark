@@ -37,13 +37,13 @@ backend/.paket/load/
 # Deployment
 ###############
 
-# Templates for these are in services/*/*.template.yaml
-services/apiserver-deployment-darklang/apiserver-deployment.yaml
-services/bwdserver-deployment-darklang/bwdserver-deployment.yaml
-services/cronchecker-deployment/cronchecker-deployment.yaml
-services/exechost-deployment/exechost-deployment.yaml
-services/queueworker-deployment/queueworker-deployment.yaml
-services/tunnel2-deployment/tunnel2-deployment.yaml
+# Templates for these are in deployment/gke/services/*/*.template.yaml
+deployment/gke/services/apiserver-deployment-darklang/apiserver-deployment.yaml
+deployment/gke/services/bwdserver-deployment-darklang/bwdserver-deployment.yaml
+deployment/gke/services/cronchecker-deployment/cronchecker-deployment.yaml
+deployment/gke/services/exechost-deployment/exechost-deployment.yaml
+deployment/gke/services/queueworker-deployment/queueworker-deployment.yaml
+deployment/gke/services/tunnel2-deployment/tunnel2-deployment.yaml
 
 # Files that get created on CI. We check that status is clean so need to list these.
 gzipped_assets

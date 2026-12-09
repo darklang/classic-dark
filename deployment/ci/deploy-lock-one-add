@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+. ./scripts/devcontainer/_assert-in-container "$0" "$@"
+
+# Add a lock identifier for the commit and the timestamp.
+
+set -euo pipefail
+
+LOCKNAME=$(./deployment/ci/deploy-lock-one-get-name)
+
+echo "Adding lock file with name ${LOCKNAME}"
+
+./deployment/ci/_deploy-lock-request "/${LOCKNAME}" POST | jq -r .

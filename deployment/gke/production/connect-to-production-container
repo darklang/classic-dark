@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+. ./scripts/devcontainer/_assert-in-container "$0" "$@"
+
+# Connection to a production container
+
+set -euo pipefail
+
+./deployment/gke/production/gcp-authorize-kubectl
+
+kubectl exec --stdin --tty "$@" -- /bin/bash

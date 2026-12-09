@@ -188,7 +188,7 @@ Part of the backend is used in the client ([Wasm](backend/src/Wasm)).
 
 These are compiled to create libraries and binaries.
 
-These are put into containers, whose definitions are in [containers/](containers). We also
+These are put into containers, whose definitions are in [deployment/images/](deployment/images). We also
 have some containers which are defined entirely in their directory (typically,
 these have a self-contained codebase).
 
@@ -215,7 +215,7 @@ Google Cloud services.
 
 ### Less important docs
 
-- [Docs around running Dark in production](docs/production)
+- [Docs around running Dark in production](deployment/gke/docs)
 - [Running the client against production (ngrok)](docs/running-against-production.md)
 - [Oplist serialization](docs/oplist-serialization.md)
 - [Intricacies of Bucklescript-tea](docs/bs-tea.md)

@@ -72,6 +72,6 @@ setup_test() {
 }
 
 sudo rm -f /etc/nginx/nginx.conf
-setup apiserver services/apiserver-deployment-darklang/ containers/base-fsharp-nginx.conf
-setup_test apiserver services/apiserver-deployment-darklang/ containers/base-fsharp-nginx.conf 9000 10020 9001 10021
+setup apiserver deployment/gke/services/apiserver-deployment-darklang/ deployment/gke/base-fsharp-nginx.conf
+setup_test apiserver deployment/gke/services/apiserver-deployment-darklang/ deployment/gke/base-fsharp-nginx.conf 9000 10020 9001 10021
 
