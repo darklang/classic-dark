@@ -87,6 +87,19 @@ let queueWorkerKubernetesPort = int "DARK_CONFIG_QUEUEWORKER_KUBERNETES_PORT"
 /// If none, use test values
 let launchDarklyApiKey = stringOption "DARK_CONFIG_LAUNCHDARKLY_SDK_API_KEY"
 
+/// Optional: read flags from this JSON file instead of LaunchDarkly's servers, re-read
+/// automatically when it changes (LaunchDarkly's file data source; same flag format as
+/// LaunchDarkly). Takes precedence over the API key. Unset/empty/"none" = not used, so
+/// existing deployments don't need it.
+let launchDarklyFlagsFile =
+  match
+    System.Environment.GetEnvironmentVariable "DARK_CONFIG_LAUNCHDARKLY_FLAGS_FILE"
+    with
+  | null
+  | ""
+  | "none" -> None
+  | path -> Some path
+
 
 // --------------------
 // Feature flag defaults
