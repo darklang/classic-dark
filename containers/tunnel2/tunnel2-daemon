@@ -30,8 +30,8 @@ EOF
 
 su tunnel <<EOF
 # generate a new key
-ssh-keygen -t rsa -N "" -f ~/.ssh/id_rsa
-cp ~/.ssh/id_rsa.pub ~/.ssh/authorized_keys
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
+cp ~/.ssh/id_ed25519.pub ~/.ssh/authorized_keys
 
 # pre-approve the fingerprint
 ssh-keyscan -H localhost >> ~/.ssh/known_hosts
