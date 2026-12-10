@@ -80,6 +80,9 @@ window.BlazorWorker = (function () {
     });
     // A module worker, as dotnet.js is an ES module
     worker = new Worker(URL.createObjectURL(blob), { type: "module" });
+    // The old loader leaked the worker as the global `worker`, and the editor's
+    // warm-up (initializeBlazorWorker in client/src/appsupport.js) uses it.
+    window.worker = worker;
 
     worker.onmessage = function (ev) {
       if (ev.data.type === "blazorError") {
