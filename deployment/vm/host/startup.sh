@@ -37,6 +37,8 @@ if [ ! -d /mnt/classic/repo/.git ]; then
   # A new VM starts in standby with the maintenance page on: nothing runs user code until
   # `scripts/standby off` (see host/up).
   touch /mnt/classic/repo/deployment/vm/state/standby /mnt/classic/repo/deployment/vm/state/maintenance
+  # Staging (provision.sh STAGING=1): no Caddy, so it never touches production's certificates.
+  if [ "$(meta classic-staging)" = true ]; then touch /mnt/classic/repo/deployment/vm/state/no-edge; fi
 fi
 ln -sfn /mnt/classic/repo/deployment/vm /mnt/classic/vm
 cd /mnt/classic/vm
