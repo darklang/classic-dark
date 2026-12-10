@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Create the Dark Classic VM. NOT run yet; read before running.
+# Idempotent-ish: each step skips if the thing exists.
+set -euo pipefail
+
+PROJECT=balmy-ground-195100
+REGION=us-west1
+ZONE=us-west1-a            # same zone as Cloud SQL dark-west, for the dump/restore
+VM=${VM:-classic}          # VM=classic-staging for the staging copy (its own secrets)
+MACHINE=e2-standard-2      # 2 vCPU / 8 GB. e2-medium (4 GB) is too tight with Postgres + 4 .NET apps.
+DATA_DISK="$VM-data"
+DATA_GB=400                # full copy, nothing dropped (~240 GB used today); resize up later is online
+IP_NAME="$VM-ip"
+SA="$VM-vm"                # per-VM service account: logs, metrics, images, its own secrets and backups
+BACKUP_BUCKET="dark-$VM-db-backups"
+
+g() { gcloud --project "$PROJECT" "$@"; }
+
+# Static external IP (regional, ~$3/mo while attached)
+g compute addresses describe "$IP_NAME" --region "$REGION" >/dev/null 2>&1 ||
+  g compute addresses create "$IP_NAME" --region "$REGION"
+
+# Service account with minimal roles
+g iam service-accounts describe "$SA@$PROJECT.iam.gserviceaccount.com" >/dev/null 2>&1 ||
+  g iam service-accounts create "$SA" --display-name "Dark Classic VM"
+# cloudsql.client: only for the cutover's replication and copy-back; remove after the move
+for role in roles/logging.logWriter roles/monitoring.metricWriter roles/artifactregistry.reader roles/cloudsql.client; do
+  g projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA@$PROJECT.iam.gserviceaccount.com" --role "$role" --condition=None >/dev/null
+done
+
+# Backup bucket (nightly pg_dump), 30-day retention
+gcloud storage buckets describe "gs://$BACKUP_BUCKET" >/dev/null 2>&1 || {
+  gcloud storage buckets create "gs://$BACKUP_BUCKET" --project "$PROJECT" --location "$REGION" --uniform-bucket-level-access
+  gcloud storage buckets update "gs://$BACKUP_BUCKET" --lifecycle-file=<(echo '{"rule":[{"action":{"type":"Delete"},"condition":{"age":30}}]}')
+}
+gcloud storage buckets add-iam-policy-binding "gs://$BACKUP_BUCKET" --member "serviceAccount:$SA@$PROJECT.iam.gserviceaccount.com" --role roles/storage.objectAdmin >/dev/null
+
+# Secrets (Secret Manager), named after the VM so staging can't read production's. The VM
+# fetches them at every boot (startup.sh). Created once from local files:
+#   env/secrets.env, env/soketi.env, secrets/clouddns-dns01.json, flags/flags.json
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+for pair in secrets-env:env/secrets.env soketi-env:env/soketi.env clouddns-dns01:secrets/clouddns-dns01.json flags-json:flags/flags.json; do
+  name="$VM-${pair%%:*}"; file="$DIR/${pair#*:}"
+  g secrets describe "$name" >/dev/null 2>&1 || g secrets create "$name" --replication-policy automatic --data-file "$file"
+  g secrets add-iam-policy-binding "$name" --member "serviceAccount:$SA@$PROJECT.iam.gserviceaccount.com" \
+    --role roles/secretmanager.secretAccessor >/dev/null
+done
+
+# Data disk for Postgres + docker volumes, with daily snapshots (7 days)
+g compute resource-policies describe classic-daily-snapshots --region "$REGION" >/dev/null 2>&1 ||
+  g compute resource-policies create snapshot-schedule classic-daily-snapshots --region "$REGION" \
+    --daily-schedule --start-time 09:00 --max-retention-days 7 --on-source-disk-delete keep-auto-snapshots
+g compute disks describe "$DATA_DISK" --zone "$ZONE" >/dev/null 2>&1 ||
+  g compute disks create "$DATA_DISK" --zone "$ZONE" --size "${DATA_GB}GB" --type pd-balanced \
+    --resource-policies classic-daily-snapshots
+
+# The VM: Debian 12, docker installed by startup script
+g compute instances describe "$VM" --zone "$ZONE" >/dev/null 2>&1 ||
+  g compute instances create "$VM" --zone "$ZONE" --machine-type "$MACHINE" \
+    --image-family debian-12 --image-project debian-cloud --boot-disk-size 30GB --boot-disk-type pd-balanced \
+    --disk "name=$DATA_DISK,device-name=classic-data,mode=rw,auto-delete=no" \
+    --address "$IP_NAME" \
+    --service-account "$SA@$PROJECT.iam.gserviceaccount.com" --scopes cloud-platform \
+    --shielded-secure-boot --shielded-vtpm --shielded-integrity-monitoring \
+    --tags classic-web \
+    --metadata enable-oslogin=TRUE \
+    --metadata-from-file startup-script="$(dirname "$0")/startup.sh"
+
+# Firewall: 80/443 from anywhere; SSH via IAP only
+g compute firewall-rules describe classic-web >/dev/null 2>&1 ||
+  g compute firewall-rules create classic-web --allow tcp:80,tcp:443,udp:443 --target-tags classic-web --source-ranges 0.0.0.0/0
+g compute firewall-rules describe classic-ssh-iap >/dev/null 2>&1 ||
+  g compute firewall-rules create classic-ssh-iap --allow tcp:22 --target-tags classic-web --source-ranges 35.235.240.0/20
+
+echo "VM $VM created. Static IP: $(g compute addresses describe "$IP_NAME" --region "$REGION" --format='value(address)')"
+echo "It sets itself up on first boot (startup.sh): checkout, secrets, units. Watch: gcloud compute ssh $VM --zone $ZONE --tunnel-through-iap -- journalctl -t classic-startup -f"

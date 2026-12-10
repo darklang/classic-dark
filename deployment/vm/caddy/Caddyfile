@@ -1,0 +1,122 @@
+# Dark Classic edge proxy (production). Replaces the GCP HTTP(S)/TCP load balancers,
+# the apiserver nginx sidecar, the custom-domain nginx-ingress and cert-manager.
+#
+# What the apps expect from the proxy:
+# - Host passed through unchanged (bwdserver routes canvases by Host)
+# - X-Forwarded-Proto: https (else USE_HTTPS=y redirects forever)
+# - X-Forwarded-For: first value = client IP (telemetry)
+# Caddy's reverse_proxy sets all three by default.
+
+{
+	email {$ACME_EMAIL}
+	on_demand_tls {
+		# Custom domains: only issue a cert if the host is in the custom_domains table.
+		ask http://domaincheck:8080/check
+	}
+	# Run the maintenance check before any routing (see the maintenance snippet).
+	order route first
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+# Maintenance page: while state/maintenance exists (scripts/maintenance on|off), every site
+# answers 503 + Retry-After instead of proxying. No reload needed. Requests from the VM
+# itself (private addresses) and from MAINTENANCE_BYPASS_IP still get through, so the
+# cutover smoke test can run behind it.
+(maintenance) {
+	@maintenance {
+		file {
+			root /srv/state
+			try_files /maintenance
+		}
+		not remote_ip {$MAINTENANCE_BYPASS_RANGES:private_ranges} {$MAINTENANCE_BYPASS_IP:192.0.2.1}
+	}
+	route @maintenance {
+		header Retry-After 3600
+		respond "Dark is down for planned maintenance and will be back shortly. Your data and apps are safe." 503
+	}
+}
+
+(wildcard_dns) {
+	tls {
+		dns googleclouddns {
+			gcp_project {$GCP_PROJECT}
+		}
+	}
+}
+
+(hsts) {
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+}
+
+# ------------------------------------------------------------------ darklang.com (editor)
+www.darklang.com {
+	import maintenance
+	import hsts
+	redir https://darklang.com{uri} 301
+}
+
+darklang.com {
+	import maintenance
+	import hsts
+	request_body {
+		max_size 100MB
+	}
+	# Editor real-time updates: self-hosted Pusher (Soketi). The editor's sockets go to
+	# wss://darklang.com/pusher/app/<key> (rewritten in ui.html).
+	handle_path /pusher/* {
+		reverse_proxy soketi:6001
+	}
+	# Same match as the old nginx: these paths anywhere in the URL go to the apiserver.
+	@apiserver path_regexp apiserver (/a/|/api/|/login|/logout|/check-apiserver)
+	handle @apiserver {
+		reverse_proxy apiserver:9001
+	}
+	# Everything else is the marketing site, itself a canvas (ops-corpsite).
+	# Old nginx hairpinned out to https://ops-corpsite.builtwithdark.com; go direct instead.
+	handle {
+		reverse_proxy bwdserver:11001 {
+			header_up Host ops-corpsite.builtwithdark.com
+			header_up X-Forwarded-Proto https
+		}
+	}
+}
+
+# ------------------------------------------------------------------ users' apps
+builtwithdark.com, *.builtwithdark.com, *.darkcustomdomain.com {
+	import maintenance
+	import wildcard_dns
+	reverse_proxy bwdserver:11001
+}
+
+# Customer custom domains (CNAMEd to <canvas>.darkcustomdomain.com), plus our own
+# canvas-backed subdomains like editor/login/accounts.darklang.com: certs on first request.
+https:// {
+	import maintenance
+	tls {
+		on_demand
+	}
+	reverse_proxy bwdserver:11001
+}
+
+# ------------------------------------------------------------------ static assets (GCS)
+# Editor assets (CI uploads to gs://darklang-static-assets). The bucket must allow public reads
+# (it already backs a public load balancer today; verify before cutover).
+static.darklang.com {
+	import maintenance
+	rewrite * /darklang-static-assets{uri}
+	reverse_proxy https://storage.googleapis.com {
+		header_up Host storage.googleapis.com
+	}
+}
+
+# Customer static assets: <canvas>.darksa.com/<apphash>/<deployhash>/file -> gs://dark-static-assets
+darksa.com, *.darksa.com, darkstaticassets.com, *.darkstaticassets.com {
+	import maintenance
+	import wildcard_dns
+	rewrite * /dark-static-assets{uri}
+	reverse_proxy https://storage.googleapis.com {
+		header_up Host storage.googleapis.com
+	}
+}

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Deploy a commit on the VM: check out its deployment/ files, run the images CI built for it,
+# restart what changed. CI runs this over IAP SSH: sudo /mnt/classic/vm/host/deploy <commit>
+# Migrations stay manual (see OPERATIONS.md), as before.
+set -euo pipefail
+COMMIT=${1:?usage: $0 <git commit>}
+cd /mnt/classic/repo
+git fetch --quiet origin
+git checkout --quiet --detach "$COMMIT"
+cd /mnt/classic/vm
+cp host/*.service host/*.timer /etc/systemd/system/ && systemctl daemon-reload
+sed -i "s/^VERSION=.*/VERSION=${COMMIT:0:12}/" images.env
+C="docker compose -p classic --env-file images.env"
+$C pull --quiet
+$C up -d --remove-orphans
+host/firewall.sh
+# Wait for the servers to report healthy (they take ~20 s)
+for _ in $(seq 1 60); do
+  unhealthy=$($C ps --format '{{.Service}} {{.Health}}' | awk '$2 != "" && $2 != "healthy"' || true)
+  [ -z "$unhealthy" ] && { echo "deployed ${COMMIT:0:12}"; exit 0; }
+  sleep 5
+done
+echo "not healthy after 5 min:"; echo "$unhealthy"; exit 1

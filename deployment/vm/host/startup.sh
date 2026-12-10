@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# GCE startup script (runs as root on every boot). Idempotent.
+set -euo pipefail
+exec > >(logger -t classic-startup) 2>&1
+
+# 1. Data disk at /mnt/classic (format only if blank)
+DEV=/dev/disk/by-id/google-classic-data
+mkdir -p /mnt/classic
+if ! blkid "$DEV" >/dev/null 2>&1; then mkfs.ext4 -m 0 -E lazy_itable_init=0,lazy_journal_init=0 "$DEV"; fi
+grep -q classic-data /etc/fstab || echo "$DEV /mnt/classic ext4 discard,defaults,nofail 0 2" >> /etc/fstab
+mountpoint -q /mnt/classic || mount /mnt/classic
+
+# 2. Docker, with its data (images, volumes incl. pgdata) on the data disk
+if ! command -v docker >/dev/null; then
+  apt-get update && apt-get install -y ca-certificates curl gnupg unattended-upgrades
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+  echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian bookworm stable" > /etc/apt/sources.list.d/docker.list
+  apt-get update && apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+  mkdir -p /etc/docker
+  echo '{"data-root":"/mnt/classic/docker","log-driver":"json-file","log-opts":{"max-size":"50m","max-file":"5"}}' > /etc/docker/daemon.json
+  systemctl restart docker
+  # pull from gcr.io / Artifact Registry with the VM's service account
+  gcloud auth configure-docker gcr.io --quiet || true
+  dpkg-reconfigure -f noninteractive unattended-upgrades
+fi
+
+# 3. The repo, checked out on the data disk; /mnt/classic/vm is its deployment/vm.
+#    host/deploy moves it to the commit being deployed. Instance metadata `classic-repo`
+#    overrides the URL.
+meta() { curl -fsS -H Metadata-Flavor:Google "http://metadata.google.internal/computeMetadata/v1/instance/attributes/$1" 2>/dev/null || true; }
+REPO_URL=$(meta classic-repo); REPO_URL=${REPO_URL:-https://github.com/darklang/classic-dark.git}
+if [ ! -d /mnt/classic/repo/.git ]; then
+  apt-get install -y git
+  git clone --filter=blob:none --sparse "$REPO_URL" /mnt/classic/repo
+  git -C /mnt/classic/repo sparse-checkout set deployment
+fi
+ln -sfn /mnt/classic/repo/deployment/vm /mnt/classic/vm
+cd /mnt/classic/vm
+
+# 4. Secrets from Secret Manager (the source of truth; to change one, update the secret and
+#    reboot or re-run this script). The VM's service account can read only these.
+fetch() { gcloud secrets versions access latest --secret "$1" > "$2.tmp" && chmod 600 "$2.tmp" && mv "$2.tmp" "$2"; }
+mkdir -p secrets
+VM=$(curl -fsS -H Metadata-Flavor:Google http://metadata.google.internal/computeMetadata/v1/instance/name)
+fetch "$VM-secrets-env" env/secrets.env
+fetch "$VM-soketi-env" env/soketi.env
+fetch "$VM-clouddns-dns01" secrets/clouddns-dns01.json
+fetch "$VM-flags-json" flags/flags.json   # not secret, but names customers' canvases
+[ -f images.env ] || cp images.env.example images.env   # host/deploy sets VERSION
+
+# 5. Units (from the checkout), then start everything.
+cp host/*.service host/*.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable classic-firewall.service classic.service classic-backup.timer
+# restart, not just start: re-running this script (to pick up changed secrets) must reach the apps
+systemctl restart classic-firewall.service classic.service
+systemctl start classic-backup.timer

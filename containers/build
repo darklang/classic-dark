@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Build the server images from this checkout, all tagged with one version (the git commit).
+#
+#   containers/build            build, tagged $REGISTRY/<image>:$VERSION
+#   containers/build --push     ...and push them
+#
+# Needs the compiled servers (backend/Build/out/*/Release/net6.0/linux-x64/publish, from
+# `dotnet publish -c Release`, which CI's build-backend job does) and
+# backend/static/etags.json (scripts/build/_generate-etags).
+# REGISTRY defaults to production's; self-hosters use e.g. REGISTRY=classic-local.
+set -euo pipefail
+cd "$(dirname "$0")/.." || exit 1
+REGISTRY=${REGISTRY:-gcr.io/balmy-ground-195100}
+VERSION=${VERSION:-$(git rev-parse --short=12 HEAD)}
+IMAGES="gcp-fsharp-apiserver gcp-fsharp-bwdserver gcp-fsharp-queueworker gcp-fsharp-cronchecker gcp-exechost tunnel2"
+
+# Shared base layers (no build context needed)
+docker build --quiet --tag dark-base-service:latest --build-arg GIT_COMMIT="$VERSION" - < containers/base-service-Dockerfile
+docker build --quiet --tag dark-fsharp-service:latest - < containers/fsharp-service-Dockerfile
+
+for img in $IMAGES; do
+  docker build --quiet --tag "$REGISTRY/$img:$VERSION" --file "containers/$img/Dockerfile" .
+done
+if [[ "${1:-}" == "--push" ]]; then
+  for img in $IMAGES; do docker push --quiet "$REGISTRY/$img:$VERSION"; done
+fi
+echo "VERSION=$VERSION"
