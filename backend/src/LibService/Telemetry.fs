@@ -263,7 +263,9 @@ let configureAspNetCore
           httpRequest.Headers.["x-forwarded-for"].[0]
           |> String.split ","
           |> List.head
-          |> Option.unwrap (string httpRequest.HttpContext.Connection.RemoteIpAddress)
+          |> Option.unwrap (
+            string httpRequest.HttpContext.Connection.RemoteIpAddress
+          )
         with
         | _ -> ""
       let proto =
