@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Start the stack (classic.service and host/deploy both use this).
+#
+# Standby (state/standby exists): only Caddy, Postgres and domaincheck run, so nothing that can
+# execute user code is up: no crons, queue workers, apps or editor. A new VM starts in standby
+# (host/startup.sh), and stays there through replication until the switch, so a reboot or a
+# deploy can never run customers' crons or workers while another copy (GKE) is live.
+# Leave it with `scripts/standby off`.
+set -euo pipefail
+cd "$(dirname "$0")/.." || exit 1
+C=(docker compose -p classic --env-file images.env)
+if [[ -e state/standby ]]; then
+  "${C[@]}" stop apiserver bwdserver queueworker cronchecker exechost tunnel2 soketi
+  "${C[@]}" up -d --no-deps --remove-orphans caddy postgres domaincheck
+  echo "standby: only caddy, postgres and domaincheck running"
+else
+  "${C[@]}" up -d --remove-orphans
+fi
