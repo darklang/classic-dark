@@ -257,8 +257,8 @@ export async function getStyleProperty(
 
 export async function pressShortcut(page: Page, shortcut: string) {
   if (process.platform == "darwin") {
-    page.keyboard.press(`Meta+${shortcut}`);
+    await page.keyboard.press(`Meta+${shortcut}`);
   } else {
-    page.keyboard.press(`Control+${shortcut}`);
+    await page.keyboard.press(`Control+${shortcut}`);
   }
 }
