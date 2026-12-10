@@ -12,7 +12,7 @@ cp host/*.service host/*.timer /etc/systemd/system/ && systemctl daemon-reload
 sed -i "s/^VERSION=.*/VERSION=${COMMIT:0:12}/" images.env
 C="docker compose -p classic --env-file images.env"
 $C pull --quiet
-$C up -d --remove-orphans
+host/up                     # in standby, starts only caddy/postgres/domaincheck
 host/firewall.sh
 # Wait for the servers to report healthy (they take ~20 s)
 for _ in $(seq 1 60); do

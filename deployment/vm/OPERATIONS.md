@@ -39,6 +39,7 @@ during it may fail.
 | Remove a custom domain | `DELETE FROM custom_domains WHERE host = 'api.example.com';` |
 | Feature flags | edit the file, `gcloud secrets versions add classic-flags-json --data-file=flags.json`, then on the VM `google_metadata_script_runner startup`. Or, for a quick change, edit `/mnt/classic/vm/flags/flags.json` directly (the servers re-read it within seconds), and update the secret after so a reboot keeps it |
 | Maintenance page on/off | `scripts/maintenance on` / `off` (instant; requests from the VM itself still get through, for testing) |
+| Standby on/off | `scripts/standby on` / `off`. In standby only Caddy, Postgres and domaincheck run, also across reboots and deploys: no crons, workers or apps. A new VM starts in standby; `off` when it becomes the live copy |
 | Log someone in without a password | `dc exec exechost ./app/ExecHost emergency-login <user>` (prints a cookie) |
 | Change a secret | `gcloud secrets versions add classic-secrets-env --data-file=<file>` (from your machine), then on the VM `google_metadata_script_runner startup` (re-fetches secrets and restarts) |
 | Grow the data disk | `gcloud compute disks resize classic-data --size <GB> --zone us-west1-a`, then on the VM `resize2fs /dev/disk/by-id/google-classic-data`. Online, no downtime |

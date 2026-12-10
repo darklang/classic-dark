@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Standby: run only Caddy (maintenance page), Postgres and domaincheck, so no user code runs.
+# Used while this VM isn't the live copy (setup, replication, staging, after a rollback).
+#   scripts/standby on       stop the servers, maintenance page on
+#   scripts/standby off      start everything (the maintenance page stays as it was)
+#   scripts/standby status
+set -euo pipefail
+cd "$(dirname "$0")/.." || exit 1
+case "${1:-status}" in
+  on) touch state/standby state/maintenance && host/up && echo "standby ON" ;;
+  off) rm -f state/standby && host/up && echo "standby OFF: all servers running" ;;
+  status) if [[ -e state/standby ]]; then echo "standby ON"; else echo "standby OFF"; fi ;;
+  *) echo "usage: $0 on|off|status" >&2; exit 2 ;;
+esac

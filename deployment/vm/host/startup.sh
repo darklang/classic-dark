@@ -34,6 +34,9 @@ if [ ! -d /mnt/classic/repo/.git ]; then
   apt-get install -y git
   git clone --filter=blob:none --sparse "$REPO_URL" /mnt/classic/repo
   git -C /mnt/classic/repo sparse-checkout set deployment
+  # A new VM starts in standby with the maintenance page on: nothing runs user code until
+  # `scripts/standby off` (see host/up).
+  touch /mnt/classic/repo/deployment/vm/state/standby /mnt/classic/repo/deployment/vm/state/maintenance
 fi
 ln -sfn /mnt/classic/repo/deployment/vm /mnt/classic/vm
 cd /mnt/classic/vm
