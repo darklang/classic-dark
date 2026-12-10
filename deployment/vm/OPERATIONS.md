@@ -30,6 +30,11 @@ plain restart failed about 4%.
   Any commit of main CI has built works, including older ones.
 - **Database migrations are not run by deploys** (same as before). After merging one:
   `dc exec exechost ./app/ExecHost migrations list`, then `… migrations run`.
+  Migrations starting with `--#[no_tx]` build indexes with `CREATE INDEX CONCURRENTLY`: safe
+  to run while serving (on big tables they take minutes). If one is interrupted, Postgres
+  keeps a half-built index that `IF NOT EXISTS` would then skip, so check in psql
+  `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`, `DROP INDEX CONCURRENTLY`
+  anything listed, delete that migration's row from `system_migrations` if present, and run again.
 
 ## Common tasks
 
