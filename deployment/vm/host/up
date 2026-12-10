@@ -6,13 +6,20 @@
 # (host/startup.sh), and stays there through replication until the switch, so a reboot or a
 # deploy can never run customers' crons or workers while another copy (GKE) is live.
 # Leave it with `scripts/standby off`.
+#
+# No edge (state/no-edge, set on staging VMs): Caddy and domaincheck never start, so a staging copy
+# can't request production's certificates or answer on production's hostnames.
 set -euo pipefail
 cd "$(dirname "$0")/.." || exit 1
 C=(docker compose -p classic --env-file images.env)
+edge=(caddy domaincheck)
+if [[ -e state/no-edge ]]; then "${C[@]}" stop "${edge[@]}"; edge=(); fi
 if [[ -e state/standby ]]; then
   "${C[@]}" stop apiserver bwdserver queueworker cronchecker exechost tunnel2 soketi
-  "${C[@]}" up -d --no-deps --remove-orphans caddy postgres domaincheck
-  echo "standby: only caddy, postgres and domaincheck running"
+  "${C[@]}" up -d --no-deps --remove-orphans postgres "${edge[@]}"
+  echo "standby: only postgres ${edge[*]} running"
+elif [[ -e state/no-edge ]]; then
+  "${C[@]}" up -d --remove-orphans postgres apiserver bwdserver queueworker cronchecker exechost tunnel2 soketi
 else
   "${C[@]}" up -d --remove-orphans
 fi

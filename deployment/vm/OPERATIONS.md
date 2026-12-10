@@ -95,6 +95,14 @@ been restored isn't proven.
 
 ## A staging copy
 
-`VM=classic-staging host/provision.sh` creates a separate VM with its own disk, secrets,
-backups and service account: nothing it does can touch production's. Restore a backup into
-it to try something risky, and delete it afterwards.
+`VM=classic-staging STAGING=1 host/provision.sh` creates a separate VM with its own disk,
+secrets and service account: nothing it does can touch production's. A staging VM is
+deliberately closed off, because it holds a copy of real data:
+- no web access (SSH through IAP only; open 80/443 to your own IP with a firewall rule if needed);
+- no Caddy, so it never requests production's certificates;
+- no snapshots or backups, so there are fewer copies to delete;
+- standby (only Postgres) until `scripts/standby off`. Before that, give it its own secrets
+  without Pub/Sub, bucket, Rollbar or Honeycomb credentials, and remove customers' crons and
+  queued events from its database, so nothing runs twice.
+
+Delete it afterwards: the VM, its disk, IP, secrets, service account and firewall rules.

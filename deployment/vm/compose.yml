@@ -37,7 +37,7 @@ x-fsharp: &fsharp
 services:
   # ---------------------------------------------------------------- edge
   caddy:
-    build: ./caddy
+    build: { context: ./caddy, network: host }   # builds need DNS, which host/firewall.sh blocks for containers
     restart: unless-stopped
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:
@@ -55,7 +55,7 @@ services:
 
   domaincheck:
     # Caddy's on-demand TLS "ask" endpoint: only issue certs for hosts in custom_domains.
-    build: ./domaincheck
+    build: { context: ./domaincheck, network: host }
     restart: unless-stopped
     env_file: [env/secrets.env]
     environment:
