@@ -12,6 +12,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.." || exit 1
 C=(docker compose -p classic --env-file images.env)
+# A new VM boots before its first host/deploy, so VERSION may still be empty. In standby no server
+# image is started, so give compose a placeholder to get Postgres (and Caddy) up; outside standby,
+# refuse with a clear message.
+if ! grep -q '^VERSION=.' images.env; then
+  if [[ -e state/standby ]]; then export VERSION=none-yet
+  else echo "images.env has no VERSION: run host/deploy <commit> first" >&2; exit 1; fi
+fi
 edge=(caddy domaincheck)
 if [[ -e state/no-edge ]]; then "${C[@]}" stop "${edge[@]}"; edge=(); fi
 if [[ -e state/standby ]]; then
