@@ -9,10 +9,22 @@ git fetch --quiet origin
 git checkout --quiet --detach "$COMMIT"
 cd /mnt/classic/vm
 cp host/*.service host/*.timer /etc/systemd/system/ && systemctl daemon-reload
+previous=$(sed -n 's/^VERSION=//p' images.env)
 sed -i "s/^VERSION=.*/VERSION=${COMMIT:0:12}/" images.env
 C="docker compose -p classic --env-file images.env"
 $C pull --quiet
-host/up                     # in standby, starts only caddy/postgres/domaincheck
+# The servers behind Caddy are replaced without downtime (host/roll). If one fails to come up
+# healthy, put the previous version back and stop: nothing else gets the broken release.
+if [[ ! -e state/standby && ! -e state/no-edge ]]; then
+  rolled=()
+  for s in apiserver bwdserver; do
+    if host/roll "$s"; then rolled+=("$s"); continue; fi
+    sed -i "s/^VERSION=.*/VERSION=$previous/" images.env
+    for r in "${rolled[@]}"; do host/roll "$r"; done   # back to the previous version, also without downtime
+    echo "deploy of ${COMMIT:0:12} stopped; still on $previous" >&2; exit 1
+  done
+fi
+host/up                     # the rest (queueworker, cronchecker, ...); in standby only caddy/postgres/domaincheck
 host/firewall.sh
 # Wait for the servers to report healthy (they take ~20 s)
 for _ in $(seq 1 60); do

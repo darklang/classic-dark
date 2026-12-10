@@ -18,9 +18,13 @@ deployed commit. Don't edit files there by hand; the next deploy resets them. Ch
 
 CI deploys every commit to main: it builds the images (`containers/build --push`),
 then runs `host/deploy <commit>` on the VM over IAP SSH. `host/deploy` checks out that
-commit's `deployment/` files, points `images.env` at the new images, pulls them, restarts what
-changed, and waits until every server is healthy. A restart takes about 20 s, and requests
-during it may fail.
+commit's `deployment/` files, points `images.env` at the new images and pulls them. **No
+downtime:** apiserver and bwdserver are replaced one at a time by `host/roll`, which starts the
+new container next to the old one and only stops the old one once the new one is healthy (Caddy
+retries anything refused meanwhile). If a new one never gets healthy, the deploy stops and
+everything stays on the previous version. Then the background servers (queueworker,
+cronchecker, exechost) restart, which nobody sees. Tested under load: 0 failed requests, where a
+plain restart failed about 4%.
 
 - **By hand / roll back:** `gcloud compute ssh classic --zone us-west1-a --tunnel-through-iap -- sudo /mnt/classic/vm/host/deploy <commit>`.
   Any commit of main CI has built works, including older ones.

@@ -71,12 +71,19 @@ darklang.com {
 	# Same match as the old nginx: these paths anywhere in the URL go to the apiserver.
 	@apiserver path_regexp apiserver (/a/|/api/|/login|/logout|/check-apiserver)
 	handle @apiserver {
-		reverse_proxy apiserver:9001
+		reverse_proxy apiserver:9001 {
+			# A server being replaced (host/roll) refuses new connections for a moment: retry, don't fail.
+			lb_try_duration 15s
+			lb_try_interval 250ms
+		}
 	}
 	# Everything else is the marketing site, itself a canvas (ops-corpsite).
 	# Old nginx hairpinned out to https://ops-corpsite.builtwithdark.com; go direct instead.
 	handle {
 		reverse_proxy bwdserver:11001 {
+			# A server being replaced (host/roll) refuses new connections for a moment: retry, don't fail.
+			lb_try_duration 15s
+			lb_try_interval 250ms
 			header_up Host ops-corpsite.builtwithdark.com
 			header_up X-Forwarded-Proto https
 		}
@@ -87,7 +94,11 @@ darklang.com {
 builtwithdark.com, *.builtwithdark.com, *.darkcustomdomain.com {
 	import maintenance
 	import wildcard_dns
-	reverse_proxy bwdserver:11001
+	reverse_proxy bwdserver:11001 {
+		# A server being replaced (host/roll) refuses new connections for a moment: retry, don't fail.
+		lb_try_duration 15s
+		lb_try_interval 250ms
+	}
 }
 
 # Customer custom domains (CNAMEd to <canvas>.darkcustomdomain.com), plus our own
@@ -97,7 +108,11 @@ https:// {
 	tls {
 		on_demand
 	}
-	reverse_proxy bwdserver:11001
+	reverse_proxy bwdserver:11001 {
+		# A server being replaced (host/roll) refuses new connections for a moment: retry, don't fail.
+		lb_try_duration 15s
+		lb_try_interval 250ms
+	}
 }
 
 # ------------------------------------------------------------------ static assets (GCS)
