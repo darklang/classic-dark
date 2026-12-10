@@ -27,18 +27,22 @@ INSTANCE=${INSTANCE:-balmy-ground-195100:us-west1:dark-west}
 
 case "$CMD" in
   proxy)
-    docker run -d --name sqlproxy --network classic_egress-apps gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.14.1 \
-      --address 0.0.0.0 --port 5432 "$INSTANCE" > /dev/null
+    # Its own network for internet access (works in standby, shares nothing with the servers),
+    # plus the backend network so Postgres can reach it.
+    docker network inspect classic-sqlproxy >/dev/null 2>&1 || docker network create classic-sqlproxy >/dev/null
+    docker run -d --name sqlproxy --restart unless-stopped --network classic-sqlproxy \
+      gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.14.1 --address 0.0.0.0 --port 5432 "$INSTANCE" > /dev/null
     docker network connect classic_backend sqlproxy
-    ip=$(docker inspect -f '{{(index .NetworkSettings.Networks "classic_egress-apps").IPAddress}}' sqlproxy)
+    ip=$(docker inspect -f '{{(index .NetworkSettings.Networks "classic-sqlproxy").IPAddress}}' sqlproxy)
     iptables -I DOCKER-USER 1 -s "$ip" -d 169.254.169.254 -j RETURN
     echo "sqlproxy running ($ip may reach the metadata server until proxy-stop)"
     exit 0
     ;;
   proxy-stop)
-    ip=$(docker inspect -f '{{(index .NetworkSettings.Networks "classic_egress-apps").IPAddress}}' sqlproxy)
+    ip=$(docker inspect -f '{{(index .NetworkSettings.Networks "classic-sqlproxy").IPAddress}}' sqlproxy)
     iptables -D DOCKER-USER -s "$ip" -d 169.254.169.254 -j RETURN || true
     docker rm -f sqlproxy > /dev/null
+    docker network rm classic-sqlproxy > /dev/null 2>&1 || true
     echo "sqlproxy stopped"
     exit 0
     ;;
@@ -57,6 +61,7 @@ case "$CMD" in
   start)
     echo "source: replica identity for tables without a primary key; publication of every table"
     src << 'SQL'
+SET lock_timeout = '5s';  -- a brief lock per table; give up rather than queue the site's writes
 DO $$
 DECLARE t text; tables text;
 BEGIN
