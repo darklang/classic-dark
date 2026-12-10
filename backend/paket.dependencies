@@ -19,7 +19,7 @@ nuget NodaTime.Serialization.SystemTextJson = 1.0.0
 nuget System.IO.Hashing 6.0.2
 
 // Binary Serialization
-nuget MessagePack = 2.5.303 strategy: min
+nuget MessagePack = 3.1.12 strategy: min
 nuget MessagePack.NodaTime = 3.0.0
 nuget MessagePack.FSharpExtensions = 3.0.0
 
