@@ -143,9 +143,10 @@ NUGET
       System.Collections.Immutable (>= 1.7.1)
     Lib.AspNetCore.ServerTiming (4.3)
     libsodium (1.0.18.1)
-    MessagePack (2.3.85)
-      MessagePack.Annotations (>= 2.3.85)
-    MessagePack.Annotations (2.3.85)
+    MessagePack (2.5.303)
+      MessagePack.Annotations (>= 2.5.303)
+      Microsoft.NET.StringTools (>= 17.6.3)
+    MessagePack.Annotations (2.5.303)
     MessagePack.FSharpExtensions (3.0)
       FSharp.Core (>= 5.0.1)
       MessagePack (>= 2.3.85)
@@ -156,30 +157,38 @@ NUGET
       Microsoft.Extensions.Primitives (>= 5.0.1)
       System.IO.Pipelines (>= 5.0.1)
     Microsoft.Bcl.AsyncInterfaces (5.0)
-    Microsoft.Build.Framework (17.1)
-      Microsoft.Win32.Registry (>= 4.3)
-      System.Security.Permissions (>= 4.7)
-    Microsoft.Build.Tasks.Core (17.1)
-      Microsoft.Build.Framework (>= 17.1)
-      Microsoft.Build.Utilities.Core (>= 17.1)
-      Microsoft.NET.StringTools (>= 1.0)
-      Microsoft.Win32.Registry (>= 4.3)
-      System.CodeDom (>= 4.4)
-      System.Collections.Immutable (>= 5.0)
-      System.Reflection.Metadata (>= 1.6)
-      System.Resources.Extensions (>= 4.6)
-      System.Security.Cryptography.Pkcs (>= 4.7)
-      System.Security.Cryptography.Xml (>= 4.7)
-      System.Security.Permissions (>= 4.7)
-      System.Threading.Tasks.Dataflow (>= 6.0)
-    Microsoft.Build.Utilities.Core (17.1)
-      Microsoft.Build.Framework (>= 17.1)
-      Microsoft.NET.StringTools (>= 1.0)
-      Microsoft.Win32.Registry (>= 4.3)
-      System.Collections.Immutable (>= 5.0)
-      System.Configuration.ConfigurationManager (>= 4.7)
-      System.Security.Permissions (>= 4.7)
-      System.Text.Encoding.CodePages (>= 4.0.1)
+    Microsoft.Build.Framework (17.8.43)
+      Microsoft.Win32.Registry (>= 5.0)
+      System.Memory (>= 4.5.5)
+      System.Runtime.CompilerServices.Unsafe (>= 6.0)
+      System.Security.Principal.Windows (>= 5.0)
+    Microsoft.Build.Tasks.Core (17.8.43)
+      Microsoft.Build.Framework (>= 17.8.43)
+      Microsoft.Build.Utilities.Core (>= 17.8.43)
+      Microsoft.NET.StringTools (>= 17.8.43)
+      Microsoft.Win32.Registry (>= 5.0)
+      System.CodeDom (>= 7.0)
+      System.Collections.Immutable (>= 7.0)
+      System.Configuration.ConfigurationManager (>= 7.0)
+      System.Memory (>= 4.5.5)
+      System.Reflection.Metadata (>= 7.0)
+      System.Resources.Extensions (>= 7.0)
+      System.Runtime.CompilerServices.Unsafe (>= 6.0)
+      System.Security.Cryptography.Pkcs (>= 7.0.2)
+      System.Security.Cryptography.Xml (>= 7.0.1)
+      System.Security.Principal.Windows (>= 5.0)
+      System.Text.Encoding.CodePages (>= 7.0)
+      System.Threading.Tasks.Dataflow (>= 7.0)
+    Microsoft.Build.Utilities.Core (17.8.43)
+      Microsoft.Build.Framework (>= 17.8.43)
+      Microsoft.NET.StringTools (>= 17.8.43)
+      Microsoft.Win32.Registry (>= 5.0)
+      System.Collections.Immutable (>= 7.0)
+      System.Configuration.ConfigurationManager (>= 7.0)
+      System.Memory (>= 4.5.5)
+      System.Runtime.CompilerServices.Unsafe (>= 6.0)
+      System.Security.Principal.Windows (>= 5.0)
+      System.Text.Encoding.CodePages (>= 7.0)
     Microsoft.Extensions.Configuration (7.0)
       Microsoft.Extensions.Configuration.Abstractions (>= 7.0)
       Microsoft.Extensions.Primitives (>= 7.0)
@@ -248,9 +257,9 @@ NUGET
       Microsoft.Extensions.Primitives (>= 5.0)
     Microsoft.Extensions.Primitives (7.0)
       System.Runtime.CompilerServices.Unsafe (>= 6.0)
-    Microsoft.NET.StringTools (1.0)
-      System.Memory (>= 4.5.4)
-      System.Runtime.CompilerServices.Unsafe (>= 5.0)
+    Microsoft.NET.StringTools (17.8.43)
+      System.Memory (>= 4.5.5)
+      System.Runtime.CompilerServices.Unsafe (>= 6.0)
     Microsoft.NETCore.Platforms (5.0.4)
     Microsoft.NETCore.Targets (5.0)
     Microsoft.Win32.Primitives (4.3)
@@ -260,8 +269,6 @@ NUGET
     Microsoft.Win32.Registry (5.0)
       System.Security.AccessControl (>= 5.0)
       System.Security.Principal.Windows (>= 5.0)
-    Microsoft.Win32.SystemEvents (5.0)
-      Microsoft.NETCore.Platforms (>= 5.0)
     Mono.Cecil (0.11.4)
     NaCl.Net (0.1.13)
     Newtonsoft.Json (13.0.1)
@@ -270,17 +277,17 @@ NUGET
     NodaTime.Serialization.SystemTextJson (1.0)
       NodaTime (>= 3.0 < 4.0)
       System.Text.Json (>= 4.7.1)
-    Npgsql (6.0.4)
+    Npgsql (6.0.11)
       System.Runtime.CompilerServices.Unsafe (>= 6.0)
     Npgsql.FSharp (4.1)
       FSharp.Core (>= 4.7.2)
       Npgsql (>= 5.0.3)
       Ply (>= 0.3.1)
-    Npgsql.NodaTime (6.0.4)
+    Npgsql.NodaTime (6.0.11)
       NodaTime (>= 3.0.9)
-      Npgsql (>= 6.0.4)
-    Npgsql.OpenTelemetry (6.0.4)
-      Npgsql (>= 6.0.4)
+      Npgsql (>= 6.0.11)
+    Npgsql.OpenTelemetry (6.0.11)
+      Npgsql (>= 6.0.11)
       OpenTelemetry.Api (>= 1.1)
     NReco.Logging.File (1.1.3)
       Microsoft.Extensions.Logging (>= 2.0)
@@ -382,7 +389,7 @@ NUGET
       libsodium (>= 1.0.18)
       System.ValueTuple (>= 4.5)
     System.Buffers (4.5.1)
-    System.CodeDom (5.0)
+    System.CodeDom (7.0)
     System.Collections (4.3)
       Microsoft.NETCore.Platforms (>= 1.1)
       Microsoft.NETCore.Targets (>= 1.1)
@@ -398,10 +405,11 @@ NUGET
       System.Runtime.Extensions (>= 4.3)
       System.Threading (>= 4.3)
       System.Threading.Tasks (>= 4.3)
-    System.Collections.Immutable (5.0)
-    System.Configuration.ConfigurationManager (5.0)
-      System.Security.Cryptography.ProtectedData (>= 5.0)
-      System.Security.Permissions (>= 5.0)
+    System.Collections.Immutable (7.0)
+      System.Runtime.CompilerServices.Unsafe (>= 6.0)
+    System.Configuration.ConfigurationManager (7.0)
+      System.Security.Cryptography.ProtectedData (>= 7.0)
+      System.Security.Permissions (>= 7.0)
     System.Diagnostics.Debug (4.3)
       Microsoft.NETCore.Platforms (>= 1.1)
       Microsoft.NETCore.Targets (>= 1.1)
@@ -444,9 +452,7 @@ NUGET
       Microsoft.NETCore.Platforms (>= 1.1)
       Microsoft.NETCore.Targets (>= 1.1)
       System.Runtime (>= 4.3)
-    System.Drawing.Common (5.0.2)
-      Microsoft.Win32.SystemEvents (>= 5.0)
-    System.Formats.Asn1 (5.0)
+    System.Formats.Asn1 (8.0.1)
     System.Globalization (4.3)
       Microsoft.NETCore.Platforms (>= 1.1)
       Microsoft.NETCore.Targets (>= 1.1)
@@ -515,7 +521,7 @@ NUGET
       System.Reflection.Extensions (>= 4.3)
       System.Resources.ResourceManager (>= 4.3)
       System.Runtime (>= 4.3)
-    System.Memory (4.5.4)
+    System.Memory (4.5.5)
     System.Net.Http (4.3.4)
       Microsoft.NETCore.Platforms (>= 1.1.1)
       runtime.native.System (>= 4.3)
@@ -616,13 +622,14 @@ NUGET
       Microsoft.NETCore.Targets (>= 1.1)
       System.Reflection (>= 4.3)
       System.Runtime (>= 4.3)
-    System.Reflection.Metadata (5.0)
+    System.Reflection.Metadata (7.0)
+      System.Collections.Immutable (>= 7.0)
     System.Reflection.Primitives (4.3)
       Microsoft.NETCore.Platforms (>= 1.1)
       Microsoft.NETCore.Targets (>= 1.1)
       System.Runtime (>= 4.3)
     System.Reflection.TypeExtensions (4.7)
-    System.Resources.Extensions (5.0)
+    System.Resources.Extensions (7.0)
     System.Resources.ResourceManager (4.3)
       Microsoft.NETCore.Platforms (>= 1.1)
       Microsoft.NETCore.Targets (>= 1.1)
@@ -714,9 +721,8 @@ NUGET
       System.Text.Encoding (>= 4.3)
     System.Security.Cryptography.OpenSsl (5.0)
       System.Formats.Asn1 (>= 5.0)
-    System.Security.Cryptography.Pkcs (5.0.1)
-      System.Formats.Asn1 (>= 5.0)
-      System.Security.Cryptography.Cng (>= 5.0)
+    System.Security.Cryptography.Pkcs (7.0.2)
+      System.Formats.Asn1 (>= 7.0)
     System.Security.Cryptography.Primitives (4.3)
       System.Diagnostics.Debug (>= 4.3)
       System.Globalization (>= 4.3)
@@ -725,7 +731,7 @@ NUGET
       System.Runtime (>= 4.3)
       System.Threading (>= 4.3)
       System.Threading.Tasks (>= 4.3)
-    System.Security.Cryptography.ProtectedData (5.0)
+    System.Security.Cryptography.ProtectedData (7.0)
     System.Security.Cryptography.X509Certificates (4.3.2)
       Microsoft.NETCore.Platforms (>= 1.1)
       runtime.native.System (>= 4.3)
@@ -752,12 +758,10 @@ NUGET
       System.Security.Cryptography.Primitives (>= 4.3)
       System.Text.Encoding (>= 4.3)
       System.Threading (>= 4.3)
-    System.Security.Cryptography.Xml (5.0)
-      System.Security.Cryptography.Pkcs (>= 5.0)
-      System.Security.Permissions (>= 5.0)
-    System.Security.Permissions (5.0)
-      System.Security.AccessControl (>= 5.0)
-      System.Windows.Extensions (>= 5.0)
+    System.Security.Cryptography.Xml (7.0.1)
+      System.Security.Cryptography.Pkcs (>= 7.0)
+    System.Security.Permissions (7.0)
+      System.Windows.Extensions (>= 7.0)
     System.Security.Principal (4.3)
       System.Runtime (>= 4.3)
     System.Security.Principal.Windows (5.0)
@@ -765,18 +769,18 @@ NUGET
       Microsoft.NETCore.Platforms (>= 1.1)
       Microsoft.NETCore.Targets (>= 1.1)
       System.Runtime (>= 4.3)
-    System.Text.Encoding.CodePages (5.0)
-      Microsoft.NETCore.Platforms (>= 5.0)
+    System.Text.Encoding.CodePages (7.0)
+      System.Runtime.CompilerServices.Unsafe (>= 6.0)
     System.Text.Encoding.Extensions (4.3)
       Microsoft.NETCore.Platforms (>= 1.1)
       Microsoft.NETCore.Targets (>= 1.1)
       System.Runtime (>= 4.3)
       System.Text.Encoding (>= 4.3)
-    System.Text.Encodings.Web (7.0)
+    System.Text.Encodings.Web (8.0)
       System.Runtime.CompilerServices.Unsafe (>= 6.0)
-    System.Text.Json (7.0.3)
+    System.Text.Json (8.0.5)
       System.Runtime.CompilerServices.Unsafe (>= 6.0)
-      System.Text.Encodings.Web (>= 7.0)
+      System.Text.Encodings.Web (>= 8.0)
     System.Threading (4.3)
       System.Runtime (>= 4.3)
       System.Threading.Tasks (>= 4.3)
@@ -784,7 +788,7 @@ NUGET
       Microsoft.NETCore.Platforms (>= 1.1)
       Microsoft.NETCore.Targets (>= 1.1)
       System.Runtime (>= 4.3)
-    System.Threading.Tasks.Dataflow (6.0)
+    System.Threading.Tasks.Dataflow (7.0)
     System.Threading.Tasks.Extensions (4.5.4)
     System.Threading.Tasks.Parallel (4.3)
       System.Collections.Concurrent (>= 4.3)
@@ -801,37 +805,38 @@ NUGET
       System.Runtime (>= 4.3)
       System.Runtime.Handles (>= 4.3)
     System.ValueTuple (4.5)
-    System.Windows.Extensions (5.0)
-      System.Drawing.Common (>= 5.0)
+    System.Windows.Extensions (8.0)
     Tablecloth.FSharp (0.0.8-alpha1)
       FSharp.Core (>= 6.0.1)
 
 GROUP Wasm
 NUGET
   remote: https://api.nuget.org/v3/index.json
-    Microsoft.AspNetCore.Authorization (6.0.5) - restriction: >= net6.0
-      Microsoft.AspNetCore.Metadata (>= 6.0.5) - restriction: || (>= net461) (>= netstandard2.0)
-      Microsoft.Extensions.Logging.Abstractions (>= 6.0.1) - restriction: || (>= net461) (>= netstandard2.0)
+    Microsoft.AspNetCore.Authorization (6.0.25) - restriction: >= net6.0
+      Microsoft.AspNetCore.Metadata (>= 6.0.25) - restriction: || (>= net461) (>= netstandard2.0)
+      Microsoft.Extensions.Logging.Abstractions (>= 6.0.4) - restriction: || (>= net461) (>= netstandard2.0)
       Microsoft.Extensions.Options (>= 6.0) - restriction: || (>= net461) (>= netstandard2.0)
-    Microsoft.AspNetCore.Components (6.0.5) - restriction: >= net6.0
-      Microsoft.AspNetCore.Authorization (>= 6.0.5) - restriction: >= net6.0
-      Microsoft.AspNetCore.Components.Analyzers (>= 6.0.5) - restriction: >= net6.0
-    Microsoft.AspNetCore.Components.Analyzers (6.0.5) - restriction: >= net6.0
-    Microsoft.AspNetCore.Components.Forms (6.0.5) - restriction: >= net6.0
-      Microsoft.AspNetCore.Components (>= 6.0.5) - restriction: >= net6.0
-    Microsoft.AspNetCore.Components.Web (6.0.5) - restriction: >= net6.0
-      Microsoft.AspNetCore.Components (>= 6.0.5) - restriction: >= net6.0
-      Microsoft.AspNetCore.Components.Forms (>= 6.0.5) - restriction: >= net6.0
-      Microsoft.Extensions.DependencyInjection (>= 6.0) - restriction: >= net6.0
-      Microsoft.JSInterop (>= 6.0.5) - restriction: >= net6.0
+    Microsoft.AspNetCore.Components (6.0.25) - restriction: >= net6.0
+      Microsoft.AspNetCore.Authorization (>= 6.0.25) - restriction: >= net6.0
+      Microsoft.AspNetCore.Components.Analyzers (>= 6.0.25) - restriction: >= net6.0
+    Microsoft.AspNetCore.Components.Analyzers (6.0.25) - restriction: >= net6.0
+    Microsoft.AspNetCore.Components.Forms (6.0.25) - restriction: >= net6.0
+      Microsoft.AspNetCore.Components (>= 6.0.25) - restriction: >= net6.0
+    Microsoft.AspNetCore.Components.Web (6.0.25) - restriction: >= net6.0
+      Microsoft.AspNetCore.Components (>= 6.0.25) - restriction: >= net6.0
+      Microsoft.AspNetCore.Components.Forms (>= 6.0.25) - restriction: >= net6.0
+      Microsoft.Extensions.DependencyInjection (>= 6.0.1) - restriction: >= net6.0
+      Microsoft.JSInterop (>= 6.0.25) - restriction: >= net6.0
       System.IO.Pipelines (>= 6.0.3) - restriction: >= net6.0
-    Microsoft.AspNetCore.Components.WebAssembly (6.0.1)
-      Microsoft.AspNetCore.Components.Web (>= 6.0.1) - restriction: >= net6.0
+    Microsoft.AspNetCore.Components.WebAssembly (6.0.25)
+      Microsoft.AspNetCore.Components.Web (>= 6.0.25) - restriction: >= net6.0
       Microsoft.Extensions.Configuration.Binder (>= 6.0) - restriction: >= net6.0
       Microsoft.Extensions.Configuration.Json (>= 6.0) - restriction: >= net6.0
       Microsoft.Extensions.Logging (>= 6.0) - restriction: >= net6.0
-      Microsoft.JSInterop.WebAssembly (>= 6.0.1) - restriction: >= net6.0
-    Microsoft.AspNetCore.Metadata (6.0.5) - restriction: >= net6.0
+      Microsoft.JSInterop.WebAssembly (>= 6.0.25) - restriction: >= net6.0
+    Microsoft.AspNetCore.Metadata (6.0.25) - restriction: >= net6.0
+    Microsoft.Bcl.AsyncInterfaces (6.0) - restriction: || (>= net461) (&& (< netcoreapp3.1) (>= netstandard2.0))
+      System.Threading.Tasks.Extensions (>= 4.5.4) - restriction: || (>= net461) (&& (>= netstandard2.0) (< netstandard2.1))
     Microsoft.Extensions.Configuration (6.0.1) - restriction: >= net6.0
       Microsoft.Extensions.Configuration.Abstractions (>= 6.0) - restriction: || (>= net461) (>= netstandard2.0)
       Microsoft.Extensions.Primitives (>= 6.0) - restriction: || (>= net461) (>= netstandard2.0)
@@ -851,7 +856,7 @@ NUGET
       Microsoft.Extensions.Configuration.FileExtensions (>= 6.0) - restriction: || (>= net461) (>= netstandard2.0)
       Microsoft.Extensions.FileProviders.Abstractions (>= 6.0) - restriction: || (>= net461) (>= netstandard2.0)
       System.Text.Json (>= 6.0) - restriction: || (>= net461) (>= netstandard2.0)
-    Microsoft.Extensions.DependencyInjection (6.0) - restriction: >= net6.0
+    Microsoft.Extensions.DependencyInjection (6.0.1) - restriction: >= net6.0
       Microsoft.Extensions.DependencyInjection.Abstractions (>= 6.0) - restriction: || (>= net461) (>= netstandard2.0)
       System.Runtime.CompilerServices.Unsafe (>= 6.0) - restriction: || (>= net461) (>= netstandard2.0)
     Microsoft.Extensions.DependencyInjection.Abstractions (6.0) - restriction: >= net6.0
@@ -868,21 +873,39 @@ NUGET
       Microsoft.Extensions.Logging.Abstractions (>= 6.0) - restriction: || (>= net461) (>= netstandard2.0)
       Microsoft.Extensions.Options (>= 6.0) - restriction: || (>= net461) (>= netstandard2.0)
       System.Diagnostics.DiagnosticSource (>= 6.0) - restriction: || (>= net461) (>= netstandard2.0)
-    Microsoft.Extensions.Logging.Abstractions (6.0.1) - restriction: >= net6.0
+    Microsoft.Extensions.Logging.Abstractions (6.0.4) - restriction: >= net6.0
     Microsoft.Extensions.Options (6.0) - restriction: >= net6.0
       Microsoft.Extensions.DependencyInjection.Abstractions (>= 6.0) - restriction: || (>= net461) (>= netstandard2.0)
       Microsoft.Extensions.Primitives (>= 6.0) - restriction: || (>= net461) (>= netstandard2.0)
     Microsoft.Extensions.Primitives (6.0) - restriction: >= net6.0
       System.Runtime.CompilerServices.Unsafe (>= 6.0) - restriction: || (>= net461) (>= netstandard2.0)
-    Microsoft.JSInterop (6.0.5) - restriction: >= net6.0
-    Microsoft.JSInterop.WebAssembly (6.0.5) - restriction: >= net6.0
-      Microsoft.JSInterop (>= 6.0.5) - restriction: >= net6.0
+    Microsoft.JSInterop (6.0.25) - restriction: >= net6.0
+    Microsoft.JSInterop.WebAssembly (6.0.25) - restriction: >= net6.0
+      Microsoft.JSInterop (>= 6.0.25) - restriction: >= net6.0
+    System.Buffers (4.5.1) - restriction: || (&& (>= monoandroid) (< netstandard1.1) (>= netstandard2.0)) (&& (< monoandroid) (< netstandard1.1) (>= netstandard2.0) (< win8)) (&& (>= monotouch) (>= netstandard2.0)) (&& (< net45) (< netcoreapp2.0) (>= netstandard2.0)) (>= net461) (&& (< netcoreapp3.1) (>= netstandard2.0)) (&& (< netcoreapp3.1) (>= xamarinios)) (&& (< netcoreapp3.1) (>= xamarinmac)) (&& (< netstandard1.1) (>= netstandard2.0) (>= win8))
     System.Diagnostics.DiagnosticSource (6.0) - restriction: >= net6.0
       System.Runtime.CompilerServices.Unsafe (>= 6.0) - restriction: || (>= net461) (>= netstandard2.0)
     System.IO.Pipelines (6.0.3) - restriction: >= net6.0
-    System.Runtime.CompilerServices.Unsafe (6.0) - restriction: >= net6.0
-    System.Text.Encodings.Web (6.0) - restriction: >= net6.0
+    System.Memory (4.5.4) - restriction: || (>= net461) (&& (< netcoreapp3.1) (>= netstandard2.0))
+      System.Buffers (>= 4.5.1) - restriction: || (&& (>= monoandroid) (< netstandard1.1)) (&& (< monoandroid) (< net45) (>= netstandard1.1) (< netstandard2.0) (< win8) (< wpa81)) (&& (< monoandroid) (< netstandard1.1) (>= portable-net45+win8+wpa81) (< win8)) (>= monotouch) (&& (>= net45) (< netstandard2.0)) (&& (< net45) (< netcoreapp2.0) (>= netstandard2.0)) (>= net461) (&& (< netstandard1.1) (>= win8)) (&& (< netstandard2.0) (< uap10.1) (>= wpa81)) (>= xamarinios) (>= xamarinmac) (>= xamarintvos) (>= xamarinwatchos)
+      System.Numerics.Vectors (>= 4.4) - restriction: && (< net45) (< netcoreapp2.0) (>= netstandard2.0) (< xamarinios) (< xamarinmac) (< xamarintvos) (< xamarinwatchos)
+      System.Numerics.Vectors (>= 4.5) - restriction: >= net461
+      System.Runtime.CompilerServices.Unsafe (>= 4.5.3) - restriction: || (&& (>= monoandroid) (< netstandard1.1)) (&& (< monoandroid) (< net45) (>= netstandard1.1) (< netstandard2.0) (< win8) (< wpa81)) (&& (< monoandroid) (>= netcoreapp2.0) (< netcoreapp2.1)) (&& (< monoandroid) (< netstandard1.1) (>= portable-net45+win8+wpa81) (< win8)) (>= monotouch) (&& (>= net45) (< netstandard2.0)) (&& (< net45) (< netcoreapp2.0) (>= netstandard2.0)) (>= net461) (&& (< netstandard1.1) (>= win8)) (&& (< netstandard2.0) (>= wpa81)) (>= uap10.1) (>= xamarinios) (>= xamarinmac) (>= xamarintvos) (>= xamarinwatchos)
+    System.Numerics.Vectors (4.5) - restriction: || (&& (< net45) (< netcoreapp2.0) (>= netstandard2.0) (< xamarinios) (< xamarinmac) (< xamarintvos) (< xamarinwatchos)) (>= net461) (&& (< netcoreapp3.1) (>= netstandard2.0))
+    System.Runtime.CompilerServices.Unsafe (6.0) - restriction: || (&& (< monoandroid) (>= netcoreapp2.0) (< netcoreapp2.1)) (>= net461) (&& (< netcoreapp3.1) (>= xamarinios)) (&& (< netcoreapp3.1) (>= xamarinmac)) (>= netstandard2.0)
+    System.Text.Encodings.Web (6.0) - restriction: || (>= net461) (>= netstandard2.0)
+      System.Buffers (>= 4.5.1) - restriction: || (>= net461) (&& (< netcoreapp3.1) (>= netstandard2.0))
+      System.Memory (>= 4.5.4) - restriction: || (>= net461) (&& (< netcoreapp3.1) (>= netstandard2.0))
       System.Runtime.CompilerServices.Unsafe (>= 6.0) - restriction: || (>= net461) (>= netstandard2.0)
-    System.Text.Json (6.0.4) - restriction: >= net6.0
+    System.Text.Json (6.0.10)
+      Microsoft.Bcl.AsyncInterfaces (>= 6.0) - restriction: || (>= net461) (&& (< netcoreapp3.1) (>= netstandard2.0))
+      System.Buffers (>= 4.5.1) - restriction: || (>= net461) (&& (< netcoreapp3.1) (>= netstandard2.0))
+      System.Memory (>= 4.5.4) - restriction: || (>= net461) (&& (< netcoreapp3.1) (>= netstandard2.0))
+      System.Numerics.Vectors (>= 4.5) - restriction: || (>= net461) (&& (< netcoreapp3.1) (>= netstandard2.0))
       System.Runtime.CompilerServices.Unsafe (>= 6.0) - restriction: || (>= net461) (>= netstandard2.0)
       System.Text.Encodings.Web (>= 6.0) - restriction: || (>= net461) (>= netstandard2.0)
+      System.Threading.Tasks.Extensions (>= 4.5.4) - restriction: || (>= net461) (&& (< netcoreapp3.1) (>= netstandard2.0))
+      System.ValueTuple (>= 4.5) - restriction: >= net461
+    System.Threading.Tasks.Extensions (4.5.4) - restriction: || (>= net461) (&& (< netcoreapp3.1) (>= netstandard2.0)) (&& (>= netstandard2.0) (< netstandard2.1))
+      System.Runtime.CompilerServices.Unsafe (>= 4.5.3) - restriction: || (&& (< monoandroid) (< monotouch) (< net45) (>= netstandard1.0) (< netstandard2.0) (< win8) (< wpa81) (< xamarintvos) (< xamarinwatchos)) (&& (< monoandroid) (< netstandard1.0) (>= portable-net45+win8+wp8+wpa81) (< win8)) (&& (>= net45) (< netstandard2.0)) (&& (< net45) (< netcoreapp2.1) (>= netstandard2.0) (< xamarinios) (< xamarinmac) (< xamarintvos) (< xamarinwatchos)) (>= net461) (&& (< netstandard1.0) (>= win8)) (&& (< netstandard2.0) (>= wpa81)) (>= wp8)
+    System.ValueTuple (4.5) - restriction: >= net461

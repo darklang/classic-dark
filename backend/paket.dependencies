@@ -1,4 +1,4 @@
-version 6.2.1
+version 8.0.3
 
 source https://api.nuget.org/v3/index.json
 framework: net6.0
@@ -19,7 +19,7 @@ nuget NodaTime.Serialization.SystemTextJson = 1.0.0
 nuget System.IO.Hashing 6.0.2
 
 // Binary Serialization
-nuget MessagePack = 2.3.85
+nuget MessagePack = 2.5.303 strategy: min
 nuget MessagePack.NodaTime = 3.0.0
 nuget MessagePack.FSharpExtensions = 3.0.0
 
@@ -42,7 +42,7 @@ nuget LaunchDarkly.ServerSdk = 8.7.0
 
 // Tracing
 nuget Honeycomb.OpenTelemetry = 1.3.1
-nuget Npgsql.OpenTelemetry = 6.0.4
+nuget Npgsql.OpenTelemetry = 6.0.11 strategy: min
 nuget System.Diagnostics.DiagnosticSource = 7.0.0
 nuget OpenTelemetry = 1.4.0
 nuget OpenTelemetry.Exporter.OpenTelemetryProtocol = 1.4.0
@@ -53,8 +53,8 @@ nuget OpenTelemetry.Instrumentation.Http = 1.0.0-rc9
 
 // LibBackend
 nuget Npgsql.FSharp = 4.1.0
-nuget Npgsql = 6.0.4
-nuget Npgsql.NodaTime = 6.0.4
+nuget Npgsql = 6.0.11 strategy: min
+nuget Npgsql.NodaTime = 6.0.11 strategy: min
 nuget Sodium.Core = 1.2.3
 nuget Google.Cloud.PubSub.V1 = 2.9.0
 nuget Google.Cloud.Storage.V1 = 3.7.0
@@ -62,8 +62,23 @@ nuget Google.Cloud.Storage.V1 = 3.7.0
 // Benchmarks
 nuget Argu = 6.1.1
 
+// Security pins for vulnerable transitive dependencies. These are not used
+// directly; they force a patched version of something another package pulls in.
+// `strategy: min` keeps their own transitive dependencies at the lowest allowed
+// version rather than the newest.
+// CVE-2024-30105, CVE-2024-43485
+nuget System.Text.Json = 8.0.5 strategy: min
+// CVE-2025-26646, CVE-2025-55247 (via FSharp.Compiler.Service)
+nuget Microsoft.Build.Tasks.Core = 17.8.43 strategy: min
+// CVE-2024-38095
+nuget System.Formats.Asn1 = 8.0.1 strategy: min
+// CVE-2022-34716
+nuget System.Security.Cryptography.Xml = 7.0.1 strategy: min
+
 
 group Wasm
   source https://api.nuget.org/v3/index.json
   // Wasm - this is in its own group to avoid a clash with OpenTelemetry
-  nuget Microsoft.AspNetCore.Components.WebAssembly = 6.0.1
+  nuget Microsoft.AspNetCore.Components.WebAssembly = 6.0.25 strategy: min
+  // Security pin for a vulnerable transitive dependency: CVE-2024-43485
+  nuget System.Text.Json = 6.0.10 strategy: min
