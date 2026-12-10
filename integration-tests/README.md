@@ -20,7 +20,7 @@ The debugger and trace tooling can be used on your machine. To simply run the te
 `./integration-tests/run.sh `
 
 You need playwright installed on your machine:
-`cd integration-tests && npm install`
+`cd integration-tests && npm install && npx playwright install chromium`
 
 ### Limit tests
 

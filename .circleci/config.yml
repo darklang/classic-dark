@@ -358,7 +358,8 @@ jobs:
             - v2-playwright-{{ checksum "package-lock.json" }}
             - v2-playwright
       - show-large-files-and-directories
-      - run: "cd integration-tests && npm install"
+      # Playwright no longer downloads browsers on `npm install`
+      - run: "cd integration-tests && npm install && npx playwright install --with-deps chromium"
       - regenerate-etags
       - run:
           name: Run integration tests
