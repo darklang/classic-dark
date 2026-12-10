@@ -1,7 +1,7 @@
-version 8.0.3
+version 10.3.1
 
 source https://api.nuget.org/v3/index.json
-framework: net6.0
+framework: net10.0
 storage: none
 
 // Basics
@@ -79,6 +79,4 @@ nuget System.Security.Cryptography.Xml = 7.0.1 strategy: min
 group Wasm
   source https://api.nuget.org/v3/index.json
   // Wasm - this is in its own group to avoid a clash with OpenTelemetry
-  nuget Microsoft.AspNetCore.Components.WebAssembly = 6.0.25 strategy: min
-  // Security pin for a vulnerable transitive dependency: CVE-2024-43485
-  nuget System.Text.Json = 6.0.10 strategy: min
+  nuget Microsoft.AspNetCore.Components.WebAssembly = 10.0.16 strategy: min

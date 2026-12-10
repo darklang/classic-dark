@@ -271,7 +271,7 @@ let lastDitchBlockAndPage (msg : string) (e : exn) : int =
     Rollbar
       .RollbarLocator
       .RollbarInstance
-      .AsBlockingLogger(System.TimeSpan.FromSeconds(5))
+      .AsBlockingLogger(System.TimeSpan.FromSeconds(5.0))
       .Error(e, custom)
     |> ignore<Rollbar.ILogger>
     Telemetry.addException [] e

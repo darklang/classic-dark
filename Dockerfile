@@ -456,7 +456,7 @@ RUN /home/dark/install-exe-file \
 # (runtime-deps, runtime, and sdk), see
 # https://github.com/dotnet/dotnet-docker/blob/master/src
 
-ENV DOTNET_SDK_VERSION=6.0.300 \
+ENV DOTNET_SDK_VERSION=10.0.405 \
     # Skip extraction of XML docs - generally not useful within an
     # image/container - helps performance
     NUGET_XMLDOC_MODE=skip \
@@ -474,15 +474,15 @@ set -e
 case ${TARGETARCH} in
   arm64)
     ARCH=arm64
-    CHECKSUM=67eb088ccad197a39f104af60f3e6d12ea9b17560e059c0f7c8e956005d919d00bf0f3e487b06280be63ad57aa8895f16ebc8c92107c5019c9cf47bd620ea925
+    CHECKSUM=edd11c67120c01ca567547f5eaf018fbff6dad7f3bf09b2528b81f4e52c99aec931be3a486552578b988937ef3fabf7a097e9d9fdc91473c79503ae3cee8d7bb
     ;;
   amd64)
     ARCH=x64
-    CHECKSUM=52d720e90cfb889a92d605d64e6d0e90b96209e1bd7eab00dab1d567017d7a5a4ff4adbc55aff4cffcea4b1bf92bb8d351859d00d8eb65059eec5e449886c938
+    CHECKSUM=04194d97c08e371b9a91fa0617ad23dc6b228d3f7c776201c01af1433d569f95f3f30c88c6617c3bbc70f54eb8b4c4333a8b02bdb3ec80fb684dce54e2a37da5
     ;;
   *) exit 1;;
 esac
-curl -SL --output dotnet.tar.gz https://dotnetcli.azureedge.net/dotnet/Sdk/$DOTNET_SDK_VERSION/dotnet-sdk-$DOTNET_SDK_VERSION-linux-${ARCH}.tar.gz
+curl -SL --output dotnet.tar.gz https://builds.dotnet.microsoft.com/dotnet/Sdk/$DOTNET_SDK_VERSION/dotnet-sdk-$DOTNET_SDK_VERSION-linux-${ARCH}.tar.gz
 echo "$CHECKSUM dotnet.tar.gz" | sha512sum -c -
 sudo mkdir -p /usr/share/dotnet
 sudo tar -C /usr/share/dotnet -oxzf dotnet.tar.gz .
@@ -496,6 +496,8 @@ EOF
 RUN sudo dotnet workload install wasm-tools
 
 # formatting
+# fantomas-tool 4.7.9 targets net6.0; scripts/formatting/format runs it with
+# DOTNET_ROLL_FORWARD=Major on the .NET 10 runtime.
 RUN dotnet tool install fantomas-tool --version 4.7.9 -g
 ENV PATH="$PATH:/home/dark/bin:/home/dark/.dotnet/tools"
 

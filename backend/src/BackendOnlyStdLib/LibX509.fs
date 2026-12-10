@@ -13,6 +13,11 @@ let fn = FQFnName.stdlibFnName
 
 let err (str : string) = Ply(Dval.errStr str)
 
+// The X509Certificate2 byte[] constructor is obsolete in .NET 9+ (SYSLIB0057), but
+// X509CertificateLoader accepts fewer formats; keep the old constructor so the
+// function accepts exactly the same inputs as before.
+#nowarn "44"
+
 let incorrectArgs = LibExecution.Errors.incorrectArgs
 
 let varA = TVariable "a"

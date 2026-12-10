@@ -296,7 +296,7 @@ let dequeue (count : int) : Task<List<Notification>> =
     // We set a deadline in case we get the shutdown signal. We want to go back to
     // the outer loop if we're told to shutdown.
     let expiration =
-      Google.Api.Gax.Expiration.FromTimeout(System.TimeSpan.FromSeconds 5)
+      Google.Api.Gax.Expiration.FromTimeout(System.TimeSpan.FromSeconds 5.0)
     let callSettings = Google.Api.Gax.Grpc.CallSettings.FromExpiration expiration
     let! envelopes =
       task {

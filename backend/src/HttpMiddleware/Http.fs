@@ -128,7 +128,7 @@ module Request =
 
   let private parse (p : Option<MediaType.T>) (body : byte array) : RT.Dval =
     match p with
-    | Some (MediaType.Json _) ->
+    | Some (MediaType.Json) ->
       (try
         body |> UTF8.ofBytesUnsafe |> DvalReprLegacyExternal.unsafeOfUnknownJsonV0
        with
@@ -137,9 +137,9 @@ module Request =
     | Some MediaType.Form ->
       body |> UTF8.ofBytesUnsafe |> HttpQueryEncoding.ofFormEncoding
     // CLEANUP: text should just be text
-    | Some (MediaType.Text _)
-    | Some (MediaType.Xml _)
-    | Some (MediaType.Html _)
+    | Some (MediaType.Text)
+    | Some (MediaType.Xml)
+    | Some (MediaType.Html)
     | Some (MediaType.Other _)
     | None ->
       (try

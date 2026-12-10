@@ -14,6 +14,6 @@ open Microsoft.AspNetCore.HttpsPolicy
 let setConfig (options : HstsOptions) =
   options.Preload <- true
   options.IncludeSubDomains <- true
-  options.MaxAge <- TimeSpan.FromDays 365
+  options.MaxAge <- TimeSpan.FromDays 365.0
 
 let stringConfig = "max-age=31536000; includeSubDomains; preload"

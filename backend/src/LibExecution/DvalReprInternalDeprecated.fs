@@ -370,7 +370,7 @@ let isRoundtrippableDval (allowKnownBuggyValues : bool) (dval : Dval) : bool =
   | DChar _ -> false // invalid
   | DStr _ -> true
   | DInt i -> i > -4611686018427387904L && i < 4611686018427387904L
-  | DNull _ -> true
+  | DNull -> true
   | DBool _ -> true
   | DFloat _ -> true
   | DList ls when not allowKnownBuggyValues ->
@@ -606,7 +606,7 @@ module Test =
     match dval with
     | DStr _ -> true
     | DInt i -> i > -4611686018427387904L && i < 4611686018427387904L
-    | DNull _ -> true
+    | DNull -> true
     | DBool _ -> true
     | DFloat _ -> true
     | DList dvals -> List.all isQueryableDval dvals

@@ -1,19 +1,18 @@
 # Base docker image for the FSharp containers we run in production on GCP
 
 # FSharp installer image
-# Copied from https://github.com/dotnet/dotnet-docker/blob/main/src/runtime/6.0/focal/amd64/Dockerfile
+# Based on https://github.com/dotnet/dotnet-docker/blob/main/src/aspnet/10.0/jammy/amd64/Dockerfile
 FROM amd64/buildpack-deps:jammy-curl as installer
 
-# Retrieve .NET
-# The app is built with the SDK pinned in backend/global.json, but runs on the runtime
-# shipped here (framework-dependent publish). Keep this on the latest .NET 6 security
-# release: SDK 6.0.427 ships runtime 6.0.35.
-RUN curl -SL --output dotnet.tar.gz https://builds.dotnet.microsoft.com/dotnet/Sdk/6.0.427/dotnet-sdk-6.0.427-linux-x64.tar.gz \
-    && dotnet_sha512='a9cd1e5ccc3c5d847aca2ef21dd145f61c6b18c4e75a3c2fc9aed592c6066d511b8b658c54c2cd851938fe5aba2386e5f6f51005f6406b420110c0ec408a8401' \
-    && echo "$dotnet_sha512 dotnet.tar.gz" | sha512sum -c - \
+# Retrieve the ASP.NET Core runtime (includes the .NET runtime). The app is built
+# with the SDK pinned in backend/global.json and runs on this runtime
+# (framework-dependent publish). Keep this on the latest .NET 10 security release.
+RUN curl -SL --output aspnetcore.tar.gz https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/10.0.16/aspnetcore-runtime-10.0.16-linux-x64.tar.gz \
+    && aspnetcore_sha512='83b3fb5c730d118e3dfc23b3ec3bc52b3340bf793a73ed16c1e4d15fc8baf85ebe4b4d52f5ca2dc542dda67a55c060bc8911204ba2f3217d4b644b966cf1aa72' \
+    && echo "$aspnetcore_sha512 aspnetcore.tar.gz" | sha512sum -c - \
     && mkdir -p /dotnet \
-    && tar -ozxf dotnet.tar.gz -C /dotnet \
-    && rm dotnet.tar.gz
+    && tar -ozxf aspnetcore.tar.gz -C /dotnet \
+    && rm aspnetcore.tar.gz
 
 # Our container
 FROM dark-base-service:latest
@@ -33,7 +32,8 @@ RUN sudo apt-get update \
     && sudo rm -rf /var/lib/apt/lists/*
 
 ENV \
-    DOTNET_SDK_VERSION=6.0.427 \
+    DOTNET_VERSION=10.0.16 \
+    ASPNET_VERSION=10.0.16 \
     DOTNET_RUNNING_IN_CONTAINER=true \
     DOTNET_EnableDiagnostics=0
 

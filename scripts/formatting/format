@@ -190,8 +190,9 @@ all_rescript_files() {
     \) -print
 }
 
+# fantomas-tool 4.7.9 targets net6.0; let it run on a newer runtime
 check_fantomas () {
-  xargs fantomas --check
+  DOTNET_ROLL_FORWARD=Major xargs fantomas --check
 }
 
 check_prettier () {
@@ -203,7 +204,7 @@ check_rescript () {
 }
 
 format_fantomas() {
-  xargs fantomas
+  DOTNET_ROLL_FORWARD=Major xargs fantomas
 }
 
 format_prettier() {
