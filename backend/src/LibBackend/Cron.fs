@@ -26,9 +26,6 @@ let sumPairs (l : (int * int) list) : int * int =
 
 type CronScheduleData = Serialize.CronScheduleData
 
-// TODO: this is a query per cron handler. Might be worth seeing (later) if a we
-// could do this better with a join in the initial query that gets all cron
-// handlers from toplevel_oplists.
 let lastRanAt (cron : CronScheduleData) : Task<Option<NodaTime.Instant>> =
   Sql.query
     "SELECT ran_at
@@ -40,6 +37,39 @@ let lastRanAt (cron : CronScheduleData) : Task<Option<NodaTime.Instant>> =
   |> Sql.parameters [ "tlid", Sql.tlid cron.tlid
                       "canvasID", Sql.uuid cron.canvasID ]
   |> Sql.executeRowOptionAsync (fun read -> read.instantWithoutTimeZone "ran_at")
+
+/// `lastRanAt` for many crons in one query (the same per-cron lookup, done
+/// server-side through the (tlid, canvas_id, id DESC) index). Crons that never
+/// ran are absent from the result.
+let lastRanAtMany
+  (crons : List<CronScheduleData>)
+  : Task<Map<CanvasID * tlid, NodaTime.Instant>> =
+  task {
+    if List.isEmpty crons then
+      return Map.empty
+    else
+      let! rows =
+        Sql.query
+          "SELECT c.canvas_id, c.tlid, r.ran_at
+             FROM unnest(@canvasIDs::uuid[], @tlids::bigint[]) AS c(canvas_id, tlid)
+             CROSS JOIN LATERAL
+               (SELECT ran_at
+                  FROM cron_records
+                 WHERE tlid = c.tlid
+                   AND canvas_id = c.canvas_id
+                 ORDER BY id DESC
+                 LIMIT 1) r"
+        |> Sql.parameters [ "canvasIDs",
+                            Sql.uuidArray (
+                              crons |> List.map (fun c -> c.canvasID) |> Array.ofList
+                            )
+                            "tlids",
+                            Sql.idArray (crons |> List.map (fun c -> c.tlid)) ]
+        |> Sql.executeAsync (fun read ->
+          ((read.uuid "canvas_id", read.id "tlid"),
+           read.instantWithoutTimeZone "ran_at"))
+      return Map.ofList rows
+  }
 
 
 let convertInterval (interval : PT.Handler.CronInterval) : NodaTime.Period =
@@ -57,29 +87,37 @@ type NextExecution =
     /// The interval is copied to this record for logging only
     interval : Option<NodaTime.Period> }
 
+/// Whether the cron should run now, given when it last ran
+let executionCheckFromLastRun
+  (cron : CronScheduleData)
+  (lastRan : Option<NodaTime.Instant>)
+  : Option<NextExecution> =
+  let now = NodaTime.Instant.now ()
+
+  match lastRan with
+  | None ->
+    // we should always run if we've never run before
+    Some { scheduledRunAt = Some now; interval = None }
+  | Some lrt ->
+    // Example:
+    //   last_ran_at = 16:00
+    //   interval: 1 hour
+    //   now: 16:30
+    //   therefore:
+    //     shouldRunAfter is 17:01
+    //     and we should run once now >= shouldRunAfter
+    let period = convertInterval cron.interval
+    let shouldRunAfter = lrt + period.ToDuration()
+
+    if now >= shouldRunAfter then
+      Some { scheduledRunAt = Some shouldRunAfter; interval = Some period }
+    else
+      None
+
 let executionCheck (cron : CronScheduleData) : Task<Option<NextExecution>> =
   task {
-    let now = NodaTime.Instant.now ()
-
-    match! lastRanAt cron with
-    | None ->
-      // we should always run if we've never run before
-      return Some { scheduledRunAt = Some now; interval = None }
-    | Some lrt ->
-      // Example:
-      //   last_ran_at = 16:00
-      //   interval: 1 hour
-      //   now: 16:30
-      //   therefore:
-      //     shouldRunAfter is 17:01
-      //     and we should run once now >= shouldRunAfter
-      let period = convertInterval cron.interval
-      let shouldRunAfter = lrt + period.ToDuration()
-
-      if now >= shouldRunAfter then
-        return Some { scheduledRunAt = Some shouldRunAfter; interval = Some period }
-      else
-        return None
+    let! lastRan = lastRanAt cron
+    return executionCheckFromLastRun cron lastRan
   }
 
 
@@ -96,9 +134,12 @@ let recordExecution (cron : CronScheduleData) : Task<unit> =
 /// Check if a given cron spec should execute now, and if so, enqueue it.
 ///
 /// Returns true/false whether the cron was enqueued, so we can count it later
-let checkAndScheduleWorkForCron (cron : CronScheduleData) : Task<bool> =
+let checkAndScheduleWorkForCron
+  (lastRan : Option<NodaTime.Instant>)
+  (cron : CronScheduleData)
+  : Task<bool> =
   task {
-    match! executionCheck cron with
+    match executionCheckFromLastRun cron lastRan with
     | Some check ->
       use span = Telemetry.child "cron.enqueue" []
 
@@ -159,10 +200,18 @@ let checkAndScheduleWorkForAllCrons () : Task<unit> =
     use (_span : Telemetry.Span.T) =
       Telemetry.child "checkAndScheduleWorkForAllCrons" []
     let! crons = Serialize.fetchActiveCrons ()
+    // One query for every cron's last run, rather than one query per cron
+    let! lastRuns = lastRanAtMany crons
 
     let concurrencyCount = LibService.Config.pgPoolSize
     let! enqueuedCrons =
-      Task.mapWithConcurrency concurrencyCount checkAndScheduleWorkForCron crons
+      Task.mapWithConcurrency
+        concurrencyCount
+        (fun (cron : CronScheduleData) ->
+          checkAndScheduleWorkForCron
+            (Map.tryFind (cron.canvasID, cron.tlid) lastRuns)
+            cron)
+        crons
     let enqueuedCronCount = List.count Fun.identity enqueuedCrons
     Telemetry.addTags [ ("crons.checked", List.length crons)
                         ("crons.scheduled", enqueuedCronCount) ]
