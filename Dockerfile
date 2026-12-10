@@ -496,8 +496,6 @@ EOF
 RUN sudo dotnet workload install wasm-tools
 
 # formatting
-# fantomas-tool 4.7.9 targets net6.0; scripts/formatting/format runs it with
-# DOTNET_ROLL_FORWARD=Major on the .NET 10 runtime.
 RUN dotnet tool install fantomas-tool --version 4.7.9 -g
 ENV PATH="$PATH:/home/dark/bin:/home/dark/.dotnet/tools"
 
