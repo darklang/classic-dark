@@ -293,8 +293,8 @@ module Dval =
     | Dval.DObj o -> RT.DObj(Map.map r o)
     | Dval.DOption None -> RT.DOption None
     | Dval.DOption (Some dv) -> RT.DOption(Some(r dv))
-    | Dval.DResult (Ok dv) -> RT.DResult(Ok(r dv))
-    | Dval.DResult (Error dv) -> RT.DResult(Error(r dv))
+    | Dval.DResult (Dval.DvalResult.Ok dv) -> RT.DResult(Ok(r dv))
+    | Dval.DResult (Dval.DvalResult.Error dv) -> RT.DResult(Error(r dv))
     | Dval.DErrorRail dv -> RT.DErrorRail(r dv)
     | Dval.DBytes bytes -> RT.DBytes bytes
 
@@ -330,7 +330,7 @@ module Dval =
     | RT.DObj o -> Dval.DObj(Map.map r o)
     | RT.DOption None -> Dval.DOption None
     | RT.DOption (Some dv) -> Dval.DOption(Some(r dv))
-    | RT.DResult (Ok dv) -> Dval.DResult(Ok(r dv))
-    | RT.DResult (Error dv) -> Dval.DResult(Error(r dv))
+    | RT.DResult (Ok dv) -> Dval.DResult(Dval.DvalResult.Ok(r dv))
+    | RT.DResult (Error dv) -> Dval.DResult(Dval.DvalResult.Error(r dv))
     | RT.DErrorRail dv -> Dval.DErrorRail(r dv)
     | RT.DBytes bytes -> Dval.DBytes bytes

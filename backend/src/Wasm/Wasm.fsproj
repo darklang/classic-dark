@@ -6,13 +6,11 @@
     <LangVersion>8.0</LangVersion>
     <OtherFlags>--warnaserror</OtherFlags>
 
-    <!-- Not AOT for now: on .NET 10 the AOT build fails at runtime inside
-         FSharp.SystemTextJson (NullReferenceException in JsonUnionConverter.Write when
-         serializing the analysis result), even with FSharp.Core and
-         FSharp.SystemTextJson left to the interpreter. The interpreted build gives
-         the same results; it is about 2x slower per analysis, but starts faster and
-         downloads 27 MB instead of ~100 MB. -->
-    <RunAOTCompilation>false</RunAOTCompilation>
+    <!-- AOT works only because nothing we send through System.Text.Json is (or
+         contains) an F# struct union such as `Result`: the .NET 10 Mono AOT compiler
+         corrupts those inside FSharp.SystemTextJson's converters. See the comments on
+         Json.Vanilla in Prelude.fs and on Dval.DvalResult in ClientTypes. -->
+    <RunAOTCompilation>true</RunAOTCompilation>
     <PublishTrimmed>true</PublishTrimmed>
     <!-- Only trim assemblies that opt in. Our F# code and FSharp.SystemTextJson use
          reflection, which full trimming (the default since .NET 8) can break. -->
