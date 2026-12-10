@@ -38,7 +38,12 @@ Plus **one Cloud SQL restart of about 1.5 min**, days ahead at a quiet hour, to 
   gcloud sql instances describe dark-west --format='value(settings.databaseFlags)'
   gcloud sql instances patch dark-west --database-flags=hot_standby_feedback=on,max_connections=300,cloudsql.logical_decoding=on
   ```
-- [ ] Let the app's database user replicate: `ALTER USER <app user> WITH REPLICATION;` (as `postgres`). It must own the tables (check with `\dt`), since `replicate.sh start` changes their replica identity and publishes them.
+- [ ] A replication user (done Dec 10). Cloud SQL refuses replication connections for its built-in `postgres` user even with REPLICATION, so the subscription uses its own user; `postgres` (the app user, which owns the tables) still sets up and removes the publication. As `postgres`:
+  ```
+  CREATE USER classic_move WITH REPLICATION LOGIN PASSWORD '<random>' IN ROLE cloudsqlsuperuser;
+  GRANT USAGE ON SCHEMA public TO classic_move;
+  GRANT SELECT ON ALL TABLES IN SCHEMA public TO classic_move;
+  ```
 - [ ] `measure.sql`: real table sizes, for disk sizing (no data is dropped).
 
 ## Rehearse on a staging VM (T-7 days)
@@ -71,7 +76,7 @@ Plus **one Cloud SQL restart of about 1.5 min**, days ahead at a quiet hour, to 
 ## T-2 days: start the real replication
 
 - [ ] Production VM provisioned (`host/provision.sh`; it sets itself up at boot), then `host/deploy <commit>` to pull and start the images. It boots in **standby** (maintenance page on; only Caddy, Postgres and domaincheck run), and **stays in standby until step 6 of the switch**, so its replicated copy can never run crons or workers alongside GKE, even if it reboots. Check with `scripts/standby status` and `dc ps`. DNS doesn't point at it yet.
-- [ ] `migrate/replicate.sh proxy`, then `migrate/replicate.sh start 'postgresql://<user>:<password>@sqlproxy:5432/postgres'`. The initial copy runs for hours in the background; production is unaffected. Check `status` now and then.
+- [ ] `migrate/replicate.sh proxy`, then `migrate/replicate.sh start 'postgresql://postgres:<password>@sqlproxy:5432/postgres' 'postgresql://classic_move:<password>@sqlproxy:5432/postgres'`. The initial copy runs for hours in the background; production is unaffected. Check `status` now and then.
 - [ ] **No migrations from now until the cutover:** schema changes don't replicate.
 
 ## T-1 day
@@ -110,7 +115,7 @@ Deciding quickly keeps this small: watch for 1–2 h, then commit. Once committe
 
 ## T+7 days: teardown (the actual savings)
 
-Delete the GKE cluster, the old static IPs, the forwarding rules and load balancers, GKE Backup, the Cloud SQL instance (keep a final export in GCS), Config Connector bits, and the `pool-1` leftovers. Remove `roles/cloudsql.client` from the VM's service account. (Cloud SQL's deletion also removes the app user's REPLICATION right; if Cloud SQL is kept longer, `ALTER USER <app user> NOREPLICATION`.)
+Delete the GKE cluster, the old static IPs, the forwarding rules and load balancers, GKE Backup, the Cloud SQL instance (keep a final export in GCS), Config Connector bits, and the `pool-1` leftovers. Remove `roles/cloudsql.client` from the VM's service account. (Cloud SQL's deletion also removes the `classic_move` user; if Cloud SQL is kept longer, `DROP USER classic_move`.)
 
 ## Data: copy everything (decided Dec 8, 2026)
 

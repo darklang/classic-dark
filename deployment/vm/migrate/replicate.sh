@@ -5,23 +5,26 @@
 # and ends the subscription: seconds to minutes.
 #
 #   migrate/replicate.sh proxy                   on the VM: Cloud SQL proxy container "sqlproxy" (below)
-#   migrate/replicate.sh start  '<source URL>'   schema + subscription; the copy runs in the background
+#   migrate/replicate.sh start  '<source URL>' '<replication URL>'   schema + subscription; the copy runs in the background
 #   migrate/replicate.sh status '<source URL>'   tables still copying, and how far behind it is
 #   migrate/replicate.sh finish '<source URL>'   at cutover, with nothing writing to the source
 #   migrate/replicate.sh proxy-stop              afterwards (copy-back.sh uses the proxy too)
 #
-# On the VM the source URL is postgresql://<user>:<password>@sqlproxy:5432/postgres.
+# On the VM the source URL is postgresql://<app user>:<password>@sqlproxy:5432/postgres (it owns the
+# tables, so it can publish them), and the replication URL the same with the replication user
+# classic_move, which the subscription uses: Cloud SQL refuses replication connections for its
+# built-in postgres user even with REPLICATION (found Dec 10).
 # The source URL must work from inside the VM's Postgres container too (it's the subscription's
 # connection), hence the proxy as a container on the backend network. It gets its credentials from
 # the metadata server, which host/firewall.sh blocks for containers: `proxy` opens that for this one
 # container until `proxy-stop` (or a reboot, which re-runs the firewall).
-# Needs on Cloud SQL: the flag cloudsql.logical_decoding=on, and the user owning the tables with
-# REPLICATION (ALTER USER ... WITH REPLICATION). Don't run migrations while replicating: schema
+# Needs on Cloud SQL: the flag cloudsql.logical_decoding=on, and the replication user (cutover.md:
+# CREATE USER classic_move WITH REPLICATION ... IN ROLE cloudsqlsuperuser; GRANT SELECT ...). Don't run migrations while replicating: schema
 # changes aren't replicated.
 # COMPOSE overrides the compose command (e.g. for a local test); TARGET_DB the database.
 set -euo pipefail
 cd "$(dirname "$0")/.." || exit 1
-USAGE="usage: $0 proxy|start|status|finish|proxy-stop [<source URL>]"
+USAGE="usage: $0 proxy|start|status|finish|proxy-stop [<source URL>] [<replication URL> (start)]"
 CMD=${1:?$USAGE}
 INSTANCE=${INSTANCE:-balmy-ground-195100:us-west1:dark-west}
 
@@ -79,7 +82,8 @@ SQL
     echo "target: schema"
     docker run --rm --network "$NET" postgres:16 pg_dump "$SRC" --schema-only --no-owner --no-privileges --no-publications --no-subscriptions | dst > /dev/null
     echo "target: subscription (the copy starts now, in the background)"
-    dst -c "CREATE SUBSCRIPTION classic_move CONNECTION '$SRC' PUBLICATION classic_move"
+    SUB=${3:?$USAGE}
+    dst -c "CREATE SUBSCRIPTION classic_move CONNECTION '$SUB' PUBLICATION classic_move"
     echo "follow it with: $0 status '<source URL>'"
     ;;
 
