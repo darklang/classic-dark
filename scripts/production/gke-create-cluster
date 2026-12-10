@@ -15,7 +15,7 @@ DARK_CLUSTER_NUM_NODES="1"
 DARK_CLUSTER_VERSION="1.15.9-gke.24" # available versions: `gcloud container get-server-config --region us-west1`
 DARK_CLUSTER_CONFIGMAP_FILE="config/gke-builtwithdark"
 CLOUDSQL_INSTANCE_NAME="dark-west"
-DARK_CLUSTER_NODE_MACHINE_TYPE="n1-standard-8"
+DARK_CLUSTER_NODE_MACHINE_TYPE="t2d-standard-4"
 
 HELP="$(cat <<EOF
 Usage: $0 REQUIRED_ARGS [OPTIONS]
@@ -314,7 +314,10 @@ gcloud beta container clusters create "$DARK_CLUSTER" \
   "--cluster-version=${DARK_CLUSTER_VERSION}" \
   --enable-stackdriver-kubernetes \
   --enable-autorepair \
-  --enable-network-policy
+  --enable-network-policy \
+  --maintenance-window-start=2026-12-05T10:00:00Z \
+  --maintenance-window-end=2026-12-05T14:00:00Z \
+  "--maintenance-window-recurrence=FREQ=WEEKLY;BYDAY=SA,SU"
 
 print_step "getting creds for the new cluster"
 # It's very important you don't forget to switch the kube context here!!!
