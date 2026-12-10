@@ -60,7 +60,6 @@ Plus **one Cloud SQL restart of about 1.5 min**, days ahead at a quiet hour, to 
   - the editor (login, open a canvas, edit, see traces);
   - users' apps (`*.builtwithdark.com`), a cron firing, a worker running;
   - a custom domain (insert a test row and curl with `--resolve`);
-  - static assets (static.darklang.com, darksa.com);
   - user code calling an outside URL through tunnel2;
   - **user code CANNOT reach** 169.254.169.254, `postgres:5432`, `apiserver:9001`, the VM's port 22.
 - [ ] **Restore drill from the VM's own backups:** last night's `backup.sh` dump into a scratch database, and a copy of the data disk from a snapshot. A backup that's never been restored isn't proven.
@@ -109,6 +108,10 @@ GKE and Cloud SQL stay intact, scaled to 0, for a week. To roll back:
 Deciding quickly keeps this small: watch for 1–2 h, then commit. Once committed, run `copy-back-uninstall.sql`.
 
 ## T+7 days: teardown (the actual savings)
+
+Two of the five Google load balancers aren't GKE: they serve the static-asset buckets (`static.darklang.com`; `darksa.com`/`darkstaticassets.com`). The VM's Caddy proxies the same buckets (both allow public reads, checked Dec 10), so they can go too, but only after `dig` shows those names pointing at the VM and the load balancers' request counts have dropped to ~0 (Cloud Monitoring, `loadbalancing.googleapis.com/https/request_count`).
+
+Then: before deleting, take a final `collect-data`-style inventory (buckets, IPs, forwarding rules, certs) so nothing is missed. Keep the LaunchDarkly subscription until the VM's `flags.json` is confirmed live: it carries `telemetry-sample-percentage` (20, 5 for the queue worker and cron checker); without it sampling falls back to 100% and Honeycomb's free 20M events/month could overflow.
 
 Delete the GKE cluster, the old static IPs, the forwarding rules and load balancers, GKE Backup, the Cloud SQL instance (keep a final export in GCS), Config Connector bits, and the `pool-1` leftovers. Remove `roles/cloudsql.client` from the VM's service account. (Cloud SQL's deletion also removes the `classic_move` user; if Cloud SQL is kept longer, `DROP USER classic_move`.)
 
