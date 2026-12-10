@@ -1,16 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
   <PropertyGroup>
     <!-- <SuppressTrimAnalysisWarnings>false</SuppressTrimAnalysisWarnings> -->
     <TargetFramework>net10.0</TargetFramework>
     <LangVersion>8.0</LangVersion>
     <OtherFlags>--warnaserror</OtherFlags>
 
-    <RunAOTCompilation>true</RunAOTCompilation>
+    <!-- Not AOT for now: on .NET 10 the AOT build fails at runtime inside
+         FSharp.SystemTextJson (NullReferenceException in JsonUnionConverter.Write when
+         serializing the analysis result), even with FSharp.Core and
+         FSharp.SystemTextJson left to the interpreter. The interpreted build gives
+         the same results; it is about 2x slower per analysis, but starts faster and
+         downloads 27 MB instead of ~100 MB. -->
+    <RunAOTCompilation>false</RunAOTCompilation>
     <PublishTrimmed>true</PublishTrimmed>
+    <!-- Only trim assemblies that opt in. Our F# code and FSharp.SystemTextJson use
+         reflection, which full trimming (the default since .NET 8) can break. -->
+    <TrimMode>partial</TrimMode>
+    <!-- Our JSON serializers are reflection-based (the WebAssembly SDK turns this off) -->
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
     <!-- <EmccCompileOptimizationFlag>-O0 -s ASSERTIONS=2 -s STACK_OVERFLOW_CHECK=2 -s SAFE_HEAP=1</EmccCompileOptimizationFlag> -->
     <!-- <EmccLinkOptimizationFlag>-O0 -s ASSERTIONS=2 -s STACK_OVERFLOW_CHECK=2 -s SAFE_HEAP=1</EmccLinkOptimizationFlag> -->
-    <BlazorEnableCompression>false</BlazorEnableCompression>
+    <OutputType>Exe</OutputType>
+    <!-- We serve the files ourselves; don't generate .gz/.br copies -->
+    <CompressionEnabled>false</CompressionEnabled>
     <!-- <WasmNativeStrip>false</WasmNativeStrip> -->
     <!-- <WasmLinkIcalls>true</WasmLinkIcalls> -->
     <!-- <WasmDebugLevel>1</WasmDebugLevel> -->
@@ -23,6 +36,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../LibAnalysis/LibAnalysis.fsproj" />
+    <ProjectReference Include="../WasmInterop/WasmInterop.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Analysis.fs" />

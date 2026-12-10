@@ -296,7 +296,7 @@ jobs:
       - run: ./scripts/build/_dotnet-wrapper paket restore
       - run: ./scripts/build/_dotnet-wrapper publish -c Release src/Wasm/Wasm.fsproj
       - run: cp -f backend/src/Wasm/static/BlazorWorker.js backend/static/
-      - run: rsync -a backend/Build/out/Wasm/Release/net10.0/publish/wwwroot/_framework/ backend/static/blazor/
+      - run: rsync -a --delete backend/Build/out/Wasm/Release/net10.0/publish/wwwroot/_framework/ backend/static/blazor/
       - assert-clean-worktree
       - persist_to_workspace:
           root: "."
