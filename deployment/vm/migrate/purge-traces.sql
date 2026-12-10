@@ -1,0 +1,18 @@
+-- DRAFT, NOT RUN. Shrink the DB before the move by dropping old execution history.
+-- Needs a decision on retention (RETAIN_DAYS) and a fresh backup first.
+-- These tables are execution traces shown in the editor ("traces"); losing old ones
+-- means old requests disappear from the editor's trace list. Nothing else depends on them.
+--
+-- Sizes (Nov 2026): function_results_v3 ~92 GB, cron_records ~70 GB, stored_events_v2 ~23 GB,
+-- function_arguments ?, traces_v0 ?  -> measure first with migrate/measure.sql.
+--
+-- Approach: batch deletes by timestamp/id to avoid long locks and WAL spikes, then
+-- (on the VM, after restore) the data is already compact because pg_dump/restore rewrites tables.
+-- That means: we can ALSO skip purging in Cloud SQL and instead exclude old rows at dump time
+-- (pg_dump --exclude-table-data for whole tables, or copy filtered rows). Simplest safe path:
+--   1. dump everything EXCEPT the trace tables' data
+--   2. copy only the last RETAIN_DAYS of those tables with \copy (SELECT ... WHERE timestamp > now() - interval)
+-- See cutover.md "Data diet".
+
+-- cron_records: only the latest run per cron matters (Cron.lastRanAt). Keep the last row per (canvas_id, tlid):
+--   INSERT INTO cron_records_new SELECT DISTINCT ON (canvas_id, tlid) * FROM cron_records ORDER BY canvas_id, tlid, id DESC;
