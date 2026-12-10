@@ -266,6 +266,11 @@ let tableStats () : Task<List<TableStatsRow>> =
       diskHuman = read.string "disk_human"
       rowsHuman = read.string "rows_human" })
 
+// NpgsqlConnection.GlobalTypeMapper is deprecated in favour of configuring an
+// NpgsqlDataSource, but still works, and all our connections come from a
+// connection string (LibService.DBConnection).
+#nowarn "44"
+
 let init () : unit =
   NpgsqlConnection.GlobalTypeMapper.UseNodaTime()
   |> ignore<TypeMapping.INpgsqlTypeMapper>
