@@ -7,6 +7,23 @@ the five F# servers, Postgres, and Soketi for the editor's live updates.
 It replaces the GKE cluster, Cloud SQL, the Google load balancers, Pusher and LaunchDarkly.
 A version that runs without Google Cloud, on a laptop or your own server, comes later.
 
+```
+                 internet
+                    │
+                 Caddy ── domaincheck
+                    │
+     ┌──────────────┼──────────────┐
+ apiserver      bwdserver        Soketi (real-time: replaces Pusher)
+     │              │
+     │   queueworker, cronchecker, exechost
+     │              │
+     └───── Postgres (on its own disk)
+
+ tunnel2: user code's only way out to the internet
+```
+
+Each box is a container on the one machine. ARCHITECTURE.md has the detailed version.
+
 More docs here:
 - [ARCHITECTURE.md](ARCHITECTURE.md): what runs, how requests flow, the network and security model, what it replaced.
 - [OPERATIONS.md](OPERATIONS.md): day-to-day production tasks: deploy, migrations, custom domains, flags, backups and restore, alerts, maintenance page, troubleshooting.

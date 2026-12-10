@@ -13,7 +13,7 @@
    │ /a/ /api/       │ everything else       │ /pusher/
    ▼ /login …        ▼                       ▼
  apiserver        bwdserver               Soketi  ◄── apiserver, queueworker publish
- (the editor)     (users' apps)           (editor live updates, websocket)
+ (the editor)     (users' apps)           (real-time: replaces Pusher)
    │                 │
    └──────┬──────────┴─────── queueworker (runs queued events), cronchecker (enqueues crons)
           ▼
@@ -32,7 +32,7 @@
 | cronchecker | enqueues due crons (exactly one must run) | `…/gcp-fsharp-cronchecker` |
 | exechost | idle; `docker compose exec` into it for ops commands | `…/gcp-exechost` |
 | tunnel2 | the only network path user code has | `…/tunnel2` |
-| soketi | Pusher-compatible websocket server for the editor | `quay.io/soketi/soketi` |
+| soketi | real-time updates in the editor (replaces Pusher): a Pusher-compatible websocket server | `quay.io/soketi/soketi` |
 | postgres | all data: canvases, code, traces, queue, crons, accounts | `postgres:16` |
 
 Outside the machine: Google Pub/Sub, used only to wake the queueworker (the
