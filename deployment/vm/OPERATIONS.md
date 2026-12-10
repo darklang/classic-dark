@@ -28,6 +28,10 @@ plain restart failed about 4%.
 
 - **By hand / roll back:** `gcloud compute ssh classic --zone us-west1-a --tunnel-through-iap -- sudo /mnt/classic/vm/host/deploy <commit>`.
   Any commit of main CI has built works, including older ones.
+- **Caddyfile changes are not picked up by deploys.** Caddy keeps the file it started with
+  (a single-file bind mount keeps the old file after `git checkout`). After deploying a commit
+  that changes `caddy/Caddyfile`, run `dc restart caddy` at a quiet moment: connections are
+  refused for a second or two while it restarts (certificates are kept in its volume).
 - **Database migrations are not run by deploys** (same as before). After merging one:
   `dc exec exechost ./app/ExecHost migrations list`, then `… migrations run`.
   Migrations starting with `--#[no_tx]` build indexes with `CREATE INDEX CONCURRENTLY`: safe

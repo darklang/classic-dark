@@ -71,6 +71,9 @@ darklang.com {
 	# Same match as the old nginx: these paths anywhere in the URL go to the apiserver.
 	@apiserver path_regexp apiserver (/a/|/api/|/login|/logout|/check-apiserver)
 	handle @apiserver {
+		# The editor's API responses (initial_load, traces) are large JSON and the apiserver
+		# doesn't compress them. Only when the browser asks (Accept-Encoding).
+		encode zstd gzip
 		reverse_proxy apiserver:9001 {
 			# A server being replaced (host/roll) refuses new connections for a moment: retry, don't fail.
 			lb_try_duration 15s
