@@ -53,15 +53,10 @@ Plus **one Cloud SQL restart of about 1.5 min**, days ahead at a quiet hour, to 
 - [ ] Custom domains: checked Dec 10. Of the 38 custom domains, the 26 still pointing at us all use a CNAME to a `darkcustomdomain.com` name (the other 12 point elsewhere or have no DNS; only our own placeholder uses the IP), so they follow the DNS flip; the old IP doesn't need to move.
 - [ ] **Staging holds a live copy of production. Before any server starts on it:**
   - GCE firewall: staging's 80/443 open only to the tester's IP, never the internet; no DNS name for it (use `curl --resolve` / `/etc/hosts`).
-  - `replicate.sh finish` first, so staging's database is a standalone copy, then neutralise it (it's disposable), so customers' crons and workers can't run twice:
-    ```
-    DELETE FROM toplevel_oplists WHERE module = 'CRON' AND canvas_id <> '<test canvas id>';
-    DELETE FROM events_v2 WHERE canvas_id <> '<test canvas id>';
-    ```
-    and check both return 0 rows outside the test canvas before going further.
+  - `migrate/staging-prepare.sh '<source URL>'`: ends replication (timed: the same step as the real switch), then deletes every cron handler and queued event from staging's copy and checks none are left, so customers' crons and workers can't run twice. It refuses to run on a VM without `state/no-edge`.
   - Its own Pub/Sub subscription (or the queueworker not started), so it never takes production's wake-ups.
   - Rollbar/Honeycomb environment set to `staging`, so its errors don't mix with production's.
-- [ ] Only then `scripts/standby off`, and test on the test canvas:
+- [ ] Only then `scripts/standby off`, and `migrate/vm-smoke.sh <username>`: servers healthy, darklang.com's own pages and the editor (as a real user) served from the copied data, user code reaching the internet through tunnel2 but not the metadata server, Postgres, the servers or SSH, background servers' logs clean. Then by hand:
   - the editor (login, open a canvas, edit, see traces);
   - users' apps (`*.builtwithdark.com`), a cron firing, a worker running;
   - a custom domain (insert a test row and curl with `--resolve`);
