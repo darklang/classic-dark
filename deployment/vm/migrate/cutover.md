@@ -48,7 +48,7 @@ Plus **one Cloud SQL restart of about 1.5 min**, days ahead at a quiet hour, to 
 
 ## Rehearse on a staging VM (T-7 days)
 
-- [ ] Provision **staging**: `VM=classic-staging host/provision.sh` (its own disk, secrets, service account). Like every new VM it boots in **standby** (`host/up`): only Caddy, Postgres and domaincheck run, so nothing can execute user code, even across reboots and deploys.
+- [ ] Provision **staging**: `VM=classic-staging STAGING=1 host/provision.sh` (its own disk, secrets, service account; no web access, no Caddy, no snapshots or backups). Its secrets: only a fresh database password and Soketi key, no Pub/Sub, bucket, Rollbar, Honeycomb or DNS credentials. Like every new VM it boots in **standby** (`host/up`): only Caddy, Postgres and domaincheck run, so nothing can execute user code, even across reboots and deploys.
 - [ ] **Replicate production into it**, exactly as for the real thing (`replicate.sh proxy`, `start`, watch `status` until every table is streaming, then `finish`). Note how long the initial copy takes and how much WAL Cloud SQL keeps meanwhile (`status` shows how far behind; watch Cloud SQL's disk). `finish` and the publication cleanup make way for the production run.
 - [ ] Custom domains: checked Dec 10. Of the 38 custom domains, the 26 still pointing at us all use a CNAME to a `darkcustomdomain.com` name (the other 12 point elsewhere or have no DNS; only our own placeholder uses the IP), so they follow the DNS flip; the old IP doesn't need to move.
 - [ ] **Staging holds a live copy of production. Before any server starts on it:**
