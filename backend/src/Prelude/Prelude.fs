@@ -1093,27 +1093,41 @@ module Json =
           [ "type", string t ]
 
 
+    // These go through System.Text.Json's Type-based API rather than its generic
+    // one, so no code here instantiates System.Text.Json's generics over our types.
+    // The output is the same. On WebAssembly (AOT) this matters: when a generic
+    // instantiation over a struct (e.g. `Result<_, _>`) is AOT-compiled but the
+    // converter's override for it (created by reflection in FSharp.SystemTextJson)
+    // is not, the .NET 10 Mono runtime passes the struct to the converter
+    // corrupted.
+    // Like the generic Deserialize<'a>, a JSON `null` gives null even for F# types
+    let private unboxResult<'a> (o : obj) : 'a =
+      match o with
+      | null -> Unchecked.defaultof<'a>
+      | o -> o :?> 'a
+
     let serialize (data : 'a) : string =
       assertSerializable typeof<'a>
-      JsonSerializer.Serialize(data, _options)
+      JsonSerializer.Serialize(box data, typeof<'a>, _options)
 
     let serializeToStream (stream : System.IO.Stream, data : 'a) : Task<unit> =
       task {
         assertSerializable typeof<'a>
-        return! JsonSerializer.SerializeAsync(stream, data, _options)
+        return! JsonSerializer.SerializeAsync(stream, box data, typeof<'a>, _options)
       }
 
     let deserialize<'a> (json : string) : 'a =
       assertSerializable typeof<'a>
-      JsonSerializer.Deserialize<'a>(json, _options)
+      JsonSerializer.Deserialize(json, typeof<'a>, _options) |> unboxResult<'a>
 
     let deserializeWithComments<'a> (json : string) : 'a =
       assertSerializable typeof<'a>
-      JsonSerializer.Deserialize<'a>(json, _deserializeWithCommentsOptions)
+      JsonSerializer.Deserialize(json, typeof<'a>, _deserializeWithCommentsOptions)
+      |> unboxResult<'a>
 
     let prettySerialize (data : 'a) : string =
       assertSerializable typeof<'a>
-      JsonSerializer.Serialize(data, _prettyOptions)
+      JsonSerializer.Serialize(box data, typeof<'a>, _prettyOptions)
 
 
 

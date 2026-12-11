@@ -321,7 +321,7 @@ let httpCall'
     | :? HttpRequestException as e ->
       let code = if e.StatusCode.HasValue then int e.StatusCode.Value else 0
       Telemetry.addException [ "error.status_code", code ] e
-      let message = e |> Exception.getMessages |> String.concat " "
+      let message = HttpErrorMessages.ofHttpRequestException e
       return Error { url = url; code = code; error = message }
   }
 

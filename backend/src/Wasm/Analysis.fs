@@ -3,52 +3,24 @@ namespace Wasm.Analysis
 
 open System
 open System.Threading.Tasks
-open System.Reflection
 
 open Prelude
 open Tablecloth
 
-#nowarn "988"
-
-type GetGlobalObjectDelegate = delegate of string -> obj
-
-type InvokeDelegate = delegate of m : string * [<ParamArray>] ps : obj [] -> obj
-
 /// Responsible for interacting with the JS world
 ///
 /// Exposes fns to be called to evaluate expressions,
-/// and results back to JS
+/// and results back to JS. The JS bindings live in WasmInterop (C#).
 type EvalWorker =
-  static member GetGlobalObject(_globalObjectName : string) : unit = ()
-
   static member InitializeDarkRuntime() : unit =
     Environment.SetEnvironmentVariable("TZ", "UTC")
     LibAnalysis.initSerializers ()
-
-  static member selfDelegate =
-    let typ =
-      let sourceAssembly : Assembly =
-        Assembly.Load "System.Private.Runtime.InteropServices.JavaScript"
-      sourceAssembly.GetType "System.Runtime.InteropServices.JavaScript.Runtime"
-
-    // I do not have any clue what this does
-    let method = typ.GetMethod(nameof (EvalWorker.GetGlobalObject))
-    let delegate_ = method.CreateDelegate<GetGlobalObjectDelegate>()
-    let target = delegate_.Invoke("self")
-
-    let typ = target.GetType()
-    let invokeMethod = typ.GetMethod("Invoke")
-
-    System.Delegate.CreateDelegate(typeof<InvokeDelegate>, target, invokeMethod)
-    :?> InvokeDelegate
-
 
   /// Call `self.postMessage` in JS land
   ///
   /// Used in order to send the results of an expression back to the JS host
   static member postMessage(message : string) : unit =
-    let (_ : obj) = EvalWorker.selfDelegate.Invoke("postMessage", message)
-    ()
+    WasmInterop.EvalWorker.PostMessage message
 
   /// Receive request from JS host to be evaluated
   ///
@@ -87,3 +59,14 @@ type EvalWorker =
       }
     with
     | e -> Task.FromResult(reportException "Error parsing analysis request" e)
+
+
+module Main =
+  /// Run by BlazorWorker.js (`runMain`) before it calls into WasmInterop
+  [<EntryPoint>]
+  let main (_ : string []) : int =
+    WasmInterop.EvalWorker.InitializeHandler <-
+      System.Action(EvalWorker.InitializeDarkRuntime)
+    WasmInterop.EvalWorker.OnMessageHandler <-
+      System.Func<string, Task>(fun input -> EvalWorker.OnMessage input :> Task)
+    0

@@ -42,7 +42,7 @@ let fns : List<BuiltInFn> =
                 Interpreter.applyFnVal state (id 0) b [ dv ] NotInPipe NoRail
 
               return DOption(Some result)
-            | None _ -> return (DOption None)
+            | None -> return (DOption None)
           }
         | _ -> incorrectArgs ())
       sqlSpec = NotYetImplemented

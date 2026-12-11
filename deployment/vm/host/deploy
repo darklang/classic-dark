@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy a commit on the VM: check out its deployment/ files, run the images CI built for it,
 # restart what changed. CI runs this over IAP SSH: sudo /mnt/classic/vm/host/deploy <commit>
-# Migrations stay manual (see OPERATIONS.md), as before.
+# New database migrations run first, before any server is replaced.
 set -euo pipefail
 COMMIT=${1:?usage: $0 <git commit>}
 cd /mnt/classic/repo
@@ -13,6 +13,13 @@ previous=$(sed -n 's/^VERSION=//p' images.env)
 sed -i "s/^VERSION=.*/VERSION=${COMMIT:0:12}/" images.env
 C="docker compose -p classic --env-file images.env"
 $C pull --quiet
+# Migrations are written to work with the version still running, so run them before rolling.
+# Not in standby: there the database is being filled from production (replication or restore),
+# and a migration would make it diverge.
+if [[ ! -e state/standby ]] && ! $C run --rm --no-deps exechost ./app/ExecHost migrations run; then
+  sed -i "s/^VERSION=.*/VERSION=$previous/" images.env
+  echo "migrations failed: deploy of ${COMMIT:0:12} stopped; still on $previous" >&2; exit 1
+fi
 # The servers behind Caddy are replaced without downtime (host/roll). If one fails to come up
 # healthy, put the previous version back and stop: nothing else gets the broken release.
 if [[ ! -e state/standby && ! -e state/no-edge ]]; then

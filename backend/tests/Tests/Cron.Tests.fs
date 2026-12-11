@@ -84,5 +84,40 @@ let testCronJustRan =
   }
 
 
+let testLastRanAtMany =
+  testTask "lastRanAtMany agrees with lastRanAt" {
+    let! (meta : Canvas.Meta) =
+      initializeTestCanvas (Randomized "cron-last-ran-many")
+
+    let cron (name : string) : Cron.CronScheduleData =
+      { canvasID = meta.id
+        ownerID = meta.owner
+        canvasName = meta.name
+        tlid = gid ()
+        cronName = name
+        interval = PT.Handler.EveryDay }
+
+    let ran = cron "ran"
+    let ranTwice = cron "ranTwice"
+    let neverRan = cron "neverRan"
+    do! Cron.recordExecution ran
+    do! Cron.recordExecution ranTwice
+    do! Cron.recordExecution ranTwice
+
+    let crons = [ ran; ranTwice; neverRan ]
+    let! many = Cron.lastRanAtMany crons
+    let! one = Task.mapSequentially Cron.lastRanAt crons
+    let fromMany = crons |> List.map (fun c -> Map.tryFind (c.canvasID, c.tlid) many)
+    Expect.equal fromMany one "same as one query per cron"
+    Expect.isSome (Map.tryFind (ranTwice.canvasID, ranTwice.tlid) many) "ran"
+    Expect.isNone (Map.tryFind (neverRan.canvasID, neverRan.tlid) many) "never ran"
+
+    let! empty = Cron.lastRanAtMany []
+    Expect.equal empty Map.empty "no crons"
+  }
+
+
 let tests =
-  testList "cron" [ testCronFetchActiveCrons; testCronSanity; testCronJustRan ]
+  testList
+    "cron"
+    [ testCronFetchActiveCrons; testCronSanity; testCronJustRan; testLastRanAtMany ]

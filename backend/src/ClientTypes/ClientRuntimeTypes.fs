@@ -115,6 +115,14 @@ module Dval =
     | Lambda of LambdaImpl
     | FnName of FQFnName.T
 
+  // Serializes exactly like `Result<T, T>` (["Ok", v] / ["Error", v]), but is a
+  // reference type. `Result` is a struct, and the .NET 10 Mono AOT compiler
+  // (WebAssembly) corrupts struct unions passed through FSharp.SystemTextJson's
+  // generic converters, which breaks the analysis worker.
+  and [<RequireQualifiedAccess>] DvalResult =
+    | Ok of T
+    | Error of T
+
   and DHTTP =
     | Redirect of string
     | Response of int64 * List<string * string> * T
@@ -139,5 +147,5 @@ module Dval =
     | DPassword of Password
     | DUuid of System.Guid
     | DOption of Option<T>
-    | DResult of Result<T, T>
+    | DResult of DvalResult
     | DBytes of byte array

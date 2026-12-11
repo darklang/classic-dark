@@ -220,7 +220,9 @@ let webserver
   builder.WebHost
   |> fun wh -> wh.ConfigureLogging(loggerSetup)
   |> fun wh -> wh.UseKestrel(LibService.Kestrel.configureKestrel)
-  |> fun wh -> wh.UseUrls(hcUrl, $"http://darklang.localhost:{httpPort}")
+  // .NET 6 treated a host name here as "any address"; .NET 10 binds *.localhost
+  // to loopback only, which nothing outside the container can reach.
+  |> fun wh -> wh.UseUrls(hcUrl, $"http://*:{httpPort}")
   |> ignore<IWebHostBuilder>
 
   let app = builder.Build()

@@ -4,7 +4,7 @@
 #   containers/build            build, tagged $REGISTRY/<image>:$VERSION
 #   containers/build --push     ...and push them
 #
-# Needs the compiled servers (backend/Build/out/*/Release/net6.0/linux-x64/publish, from
+# Needs the compiled servers (backend/Build/out/*/Release/net10.0/linux-x64/publish, from
 # `dotnet publish -c Release`, which CI's build-backend job does) and
 # backend/static/etags.json (scripts/build/_generate-etags).
 # REGISTRY defaults to production's; self-hosters use e.g. REGISTRY=classic-local.

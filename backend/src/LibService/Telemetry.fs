@@ -36,7 +36,6 @@ open Tablecloth
 open OpenTelemetry
 open OpenTelemetry.Trace
 open OpenTelemetry.Resources
-open Honeycomb.OpenTelemetry
 open Npgsql
 
 open Microsoft.AspNetCore.Http.Extensions
@@ -242,52 +241,51 @@ let init (serviceName : string) : unit =
   print " Configured Telemetry"
 
 
-let honeycombOptions : HoneycombOptions =
-  let options = HoneycombOptions()
-  options.ApiKey <- Config.honeycombApiKey
-  options.Dataset <- Config.honeycombDataset
-  options.Endpoint <- Config.honeycombEndpoint
-  options.AddDeterministicSampler <- false
-  options
+/// Send traces to Honeycomb over OTLP (gRPC). This is what the Honeycomb
+/// distro (Honeycomb.OpenTelemetry, now deprecated) did for us.
+let configureHoneycombExporter
+  (options : OpenTelemetry.Exporter.OtlpExporterOptions)
+  : unit =
+  options.Endpoint <- System.Uri(Config.honeycombEndpoint)
+  options.Protocol <- OpenTelemetry.Exporter.OtlpExportProtocol.Grpc
+  options.Headers <-
+    $"x-honeycomb-team={Config.honeycombApiKey},x-honeycomb-dataset={Config.honeycombDataset}"
 
 let configureAspNetCore
-  (options : Instrumentation.AspNetCore.AspNetCoreInstrumentationOptions)
+  (options : OpenTelemetry.Instrumentation.AspNetCore.AspNetCoreTraceInstrumentationOptions)
   =
 
-  // https://github.com/open-telemetry/opentelemetry-dotnet/blob/main/src/OpenTelemetry.Instrumentation.AspNetCore/README.md
-  let enrich =
-    (fun (activity : Span.T) (eventName : string) (rawObject : obj) ->
-      match (eventName, rawObject) with
-      | "OnStartActivity", (:? Microsoft.AspNetCore.Http.HttpRequest as httpRequest) ->
-        let ipAddress =
-          try
-            httpRequest.Headers.["x-forwarded-for"].[0]
-            |> String.split ","
-            |> List.head
-            |> Option.unwrap (
-              string httpRequest.HttpContext.Connection.RemoteIpAddress
-            )
-          with
-          | _ -> ""
-        let proto =
-          try
-            httpRequest.Headers.["x-forwarded-proto"].[0]
-          with
-          | _ -> ""
+  // https://github.com/open-telemetry/opentelemetry-dotnet-contrib/blob/main/src/OpenTelemetry.Instrumentation.AspNetCore/README.md
+  options.EnrichWithHttpRequest <-
+    (fun (activity : Span.T) (httpRequest : Microsoft.AspNetCore.Http.HttpRequest) ->
+      let ipAddress =
+        try
+          httpRequest.Headers.["x-forwarded-for"].[0]
+          |> String.split ","
+          |> List.head
+          |> Option.unwrap (
+            string httpRequest.HttpContext.Connection.RemoteIpAddress
+          )
+        with
+        | _ -> ""
+      let proto =
+        try
+          httpRequest.Headers.["x-forwarded-proto"].[0]
+        with
+        | _ -> ""
 
-        activity
-        |> Span.addTags [ "meta.type", "http_request"
-                          "http.request.cookies.count", httpRequest.Cookies.Count
-                          "http.request.content_type", httpRequest.ContentType
-                          "http.request.content_length", httpRequest.ContentLength
-                          "http.remote_addr", ipAddress
-                          "http.proto", proto ]
-      | "OnStopActivity", (:? Microsoft.AspNetCore.Http.HttpResponse as httpResponse) ->
-        activity
-        |> Span.addTags [ "http.response.content_length", httpResponse.ContentLength
-                          "http.response.content_type", httpResponse.ContentType ]
-      | _ -> ())
-  options.Enrich <- enrich
+      activity
+      |> Span.addTags [ "meta.type", "http_request"
+                        "http.request.cookies.count", httpRequest.Cookies.Count
+                        "http.request.content_type", httpRequest.ContentType
+                        "http.request.content_length", httpRequest.ContentLength
+                        "http.remote_addr", ipAddress
+                        "http.proto", proto ])
+  options.EnrichWithHttpResponse <-
+    (fun (activity : Span.T) (httpResponse : Microsoft.AspNetCore.Http.HttpResponse) ->
+      activity
+      |> Span.addTags [ "http.response.content_length", httpResponse.ContentLength
+                        "http.response.content_type", httpResponse.ContentType ])
   options.RecordException <- true
 
 #nowarn "9"
@@ -361,15 +359,16 @@ let addTelemetry
          (fun b exporter ->
            print $"Adding exporter: {exporter}"
            match exporter with
-           | Config.Honeycomb -> b.AddHoneycomb(honeycombOptions)
+           | Config.Honeycomb ->
+             b.AddSource(serviceName).AddOtlpExporter(configureHoneycombExporter)
            | Config.Console -> b.AddConsoleExporter())
          Config.telemetryExporters
   |> fun b ->
        b.SetResourceBuilder(ResourceBuilder.CreateDefault().AddService(serviceName))
   |> fun b -> b.SetSampler(Sampler(serviceName))
   |> fun b ->
+       // The HTTP version is always recorded now (network.protocol.version)
        b.AddHttpClientInstrumentation (fun options ->
-         options.SetHttpFlavor <- true // Record HTTP version
          options.RecordException <- true
          ())
   // TODO HttpClient instrumentation isn't working, so let's try to add it
@@ -406,8 +405,11 @@ module AspNet =
     (traceDBQueries : TraceDBQueries)
     (services : IServiceCollection)
     : IServiceCollection =
-    services.AddOpenTelemetryTracing (fun builder ->
-      // TODO: save tracerProvider to flush when it's finished
-      addTelemetry serviceName traceDBQueries builder
-      |> ignore<TracerProviderBuilder>
-      ())
+    services
+      .AddOpenTelemetry()
+      .WithTracing(fun builder ->
+        // TODO: save tracerProvider to flush when it's finished
+        addTelemetry serviceName traceDBQueries builder
+        |> ignore<TracerProviderBuilder>)
+    |> ignore<OpenTelemetryBuilder>
+    services

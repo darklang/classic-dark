@@ -82,7 +82,9 @@
   of your script, so that it fails instead of taking the service down.
   (CLEANUP: make this happen automatically)
 
-- migrations are run manually before deployment (using `ExecHost migrations run`)
+- on the VM, `host/deploy` runs new migrations before replacing any server, so a
+  migration must work with the version still running. On GKE they are run manually
+  before deployment (using `ExecHost migrations run`).
 
 ### Initialization
 

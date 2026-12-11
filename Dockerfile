@@ -58,8 +58,7 @@ RUN DEBIAN_FRONTEND=noninteractive \
       && apt clean \
       && rm -rf /var/lib/apt/lists/*
 
-# Note: Node.js 14 is installed directly from nodejs.org binaries below (not via apt)
-# because NodeSource deprecated the Node 14 repository after EOL (April 2023)
+# Note: Node.js is installed directly from nodejs.org binaries below (not via apt)
 RUN curl -sSL https://dl.google.com/linux/linux_signing_key.pub | apt-key add -
 RUN curl -sSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | apt-key add -
 RUN curl -sSL https://packages.cloud.google.com/apt/doc/apt-key.gpg | apt-key add -
@@ -71,7 +70,7 @@ RUN echo "deb http://apt.postgresql.org/pub/repos/apt/ `lsb_release -cs`-pgdg ma
 
 RUN echo "deb https://nginx.org/packages/ubuntu/ jammy nginx" > /etc/apt/sources.list.d/nginx.list
 
-# NodeSource repo removed - Node 14 installed from official binaries below
+# No NodeSource repo: Node.js is installed from official binaries below
 
 RUN echo "deb http://packages.cloud.google.com/apt cloud-sdk main" > /etc/apt/sources.list.d/google-cloud-sdk.list
 RUN echo "deb [arch=${TARGETARCH}] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" > /etc/apt/sources.list.d/docker.list
@@ -178,17 +177,24 @@ ENV LANG=en_US.UTF-8
 ENV LC_ALL=en_US.UTF-8
 
 ############################
-# Node.js 14 (installed from official binaries since NodeSource deprecated Node 14)
+# Node.js 22 LTS (official binaries, checksum-verified)
 ############################
 RUN <<EOF
 set -e
-NODE_VERSION=14.21.3
+NODE_VERSION=22.24.0
 case ${TARGETARCH} in
-  arm64) ARCH=arm64 ;;
-  amd64) ARCH=x64 ;;
+  arm64)
+    ARCH=arm64
+    CHECKSUM=2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152
+    ;;
+  amd64)
+    ARCH=x64
+    CHECKSUM=d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
+    ;;
   *) exit 1;;
 esac
 curl -fsSL https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${ARCH}.tar.xz -o node.tar.xz
+echo "$CHECKSUM node.tar.xz" | sha256sum -c -
 sudo mkdir -p /usr/local/lib/nodejs
 sudo tar -xJf node.tar.xz -C /usr/local/lib/nodejs
 # Stable path so PATH below doesn't depend on version/arch. npm's global prefix
@@ -456,7 +462,7 @@ RUN /home/dark/install-exe-file \
 # (runtime-deps, runtime, and sdk), see
 # https://github.com/dotnet/dotnet-docker/blob/master/src
 
-ENV DOTNET_SDK_VERSION=6.0.300 \
+ENV DOTNET_SDK_VERSION=10.0.405 \
     # Skip extraction of XML docs - generally not useful within an
     # image/container - helps performance
     NUGET_XMLDOC_MODE=skip \
@@ -474,15 +480,15 @@ set -e
 case ${TARGETARCH} in
   arm64)
     ARCH=arm64
-    CHECKSUM=67eb088ccad197a39f104af60f3e6d12ea9b17560e059c0f7c8e956005d919d00bf0f3e487b06280be63ad57aa8895f16ebc8c92107c5019c9cf47bd620ea925
+    CHECKSUM=edd11c67120c01ca567547f5eaf018fbff6dad7f3bf09b2528b81f4e52c99aec931be3a486552578b988937ef3fabf7a097e9d9fdc91473c79503ae3cee8d7bb
     ;;
   amd64)
     ARCH=x64
-    CHECKSUM=52d720e90cfb889a92d605d64e6d0e90b96209e1bd7eab00dab1d567017d7a5a4ff4adbc55aff4cffcea4b1bf92bb8d351859d00d8eb65059eec5e449886c938
+    CHECKSUM=04194d97c08e371b9a91fa0617ad23dc6b228d3f7c776201c01af1433d569f95f3f30c88c6617c3bbc70f54eb8b4c4333a8b02bdb3ec80fb684dce54e2a37da5
     ;;
   *) exit 1;;
 esac
-curl -SL --output dotnet.tar.gz https://dotnetcli.azureedge.net/dotnet/Sdk/$DOTNET_SDK_VERSION/dotnet-sdk-$DOTNET_SDK_VERSION-linux-${ARCH}.tar.gz
+curl -SL --output dotnet.tar.gz https://builds.dotnet.microsoft.com/dotnet/Sdk/$DOTNET_SDK_VERSION/dotnet-sdk-$DOTNET_SDK_VERSION-linux-${ARCH}.tar.gz
 echo "$CHECKSUM dotnet.tar.gz" | sha512sum -c -
 sudo mkdir -p /usr/share/dotnet
 sudo tar -C /usr/share/dotnet -oxzf dotnet.tar.gz .

@@ -32,7 +32,7 @@ module Internal =
                Components.NoEvents
              )
              .DiagnosticOptOut(true)
-             .StartWaitTime(System.TimeSpan.FromSeconds(5))
+             .StartWaitTime(System.TimeSpan.FromSeconds(5.0))
              .Logging(Components.NoLogging)
              .Build()
          new LdClient(config)
@@ -41,7 +41,7 @@ module Internal =
          let config =
            Configuration
              .Builder(key)
-             .StartWaitTime(System.TimeSpan.FromSeconds(1))
+             .StartWaitTime(System.TimeSpan.FromSeconds(1.0))
              .DiagnosticOptOut(false)
              .Offline(false)
              .Logging(Components.NoLogging)
@@ -52,7 +52,7 @@ module Internal =
            Configuration
              .Builder("test")
              .DataSource(testData)
-             .StartWaitTime(System.TimeSpan.FromSeconds(0))
+             .StartWaitTime(System.TimeSpan.FromSeconds(0.0))
              .DiagnosticOptOut(true)
              .Offline(false)
              .Logging(Components.NoLogging)

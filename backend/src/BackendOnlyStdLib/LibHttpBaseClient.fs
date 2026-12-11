@@ -205,7 +205,7 @@ module HttpBaseClient =
 
         Telemetry.addException [ "error.status_code", statusCode ] e
 
-        return Error(Other(Exception.getMessages e |> String.concat " "))
+        return Error(Other(HttpErrorMessages.ofHttpRequestException e))
     }
 
 

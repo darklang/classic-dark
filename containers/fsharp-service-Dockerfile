@@ -1,16 +1,18 @@
 # Base docker image for the FSharp containers we run in production on GCP
 
 # FSharp installer image
-# Copied from https://github.com/dotnet/dotnet-docker/blob/main/src/runtime/6.0/focal/amd64/Dockerfile
+# Based on https://github.com/dotnet/dotnet-docker/blob/main/src/aspnet/10.0/jammy/amd64/Dockerfile
 FROM amd64/buildpack-deps:jammy-curl as installer
 
-# Retrieve .NET
-RUN curl -SL --output dotnet.tar.gz https://dotnetcli.azureedge.net/dotnet/Sdk/6.0.300/dotnet-sdk-6.0.300-linux-x64.tar.gz \
-    && dotnet_sha512='52d720e90cfb889a92d605d64e6d0e90b96209e1bd7eab00dab1d567017d7a5a4ff4adbc55aff4cffcea4b1bf92bb8d351859d00d8eb65059eec5e449886c938' \
-    && echo "$dotnet_sha512 dotnet.tar.gz" | sha512sum -c - \
+# Retrieve the ASP.NET Core runtime (includes the .NET runtime). The app is built
+# with the SDK pinned in backend/global.json and runs on this runtime
+# (framework-dependent publish). Keep this on the latest .NET 10 security release.
+RUN curl -SL --output aspnetcore.tar.gz https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/10.0.16/aspnetcore-runtime-10.0.16-linux-x64.tar.gz \
+    && aspnetcore_sha512='83b3fb5c730d118e3dfc23b3ec3bc52b3340bf793a73ed16c1e4d15fc8baf85ebe4b4d52f5ca2dc542dda67a55c060bc8911204ba2f3217d4b644b966cf1aa72' \
+    && echo "$aspnetcore_sha512 aspnetcore.tar.gz" | sha512sum -c - \
     && mkdir -p /dotnet \
-    && tar -ozxf dotnet.tar.gz -C /dotnet \
-    && rm dotnet.tar.gz
+    && tar -ozxf aspnetcore.tar.gz -C /dotnet \
+    && rm aspnetcore.tar.gz
 
 # Our container
 FROM dark-base-service:latest
@@ -30,7 +32,8 @@ RUN sudo apt-get update \
     && sudo rm -rf /var/lib/apt/lists/*
 
 ENV \
-    DOTNET_SDK_VERSION=6.0.300 \
+    DOTNET_VERSION=10.0.16 \
+    ASPNET_VERSION=10.0.16 \
     DOTNET_RUNNING_IN_CONTAINER=true \
     DOTNET_EnableDiagnostics=0
 

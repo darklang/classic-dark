@@ -16,9 +16,11 @@ There are two components to this project:
 
 ### EvalWorker
 
-`Wasm.fsproj` is a `Blazor.WebAssembly` project that is compiled to be run
-in WebAssembly. It's not compiled to webassembly directly, but rather loaded
-_by_ WebAssembly, by way of BlazorWorker.js and `dotnet.wasm`.
+`Wasm.fsproj` is a `Microsoft.NET.Sdk.WebAssembly` (browser-wasm) project, AOT-compiled
+to WebAssembly and loaded in a web worker by BlazorWorker.js through .NET's `dotnet.js`.
+The JS bindings (`[JSExport]`/`[JSImport]`) are in `src/WasmInterop`, a small C#
+project, because they need the C# source generator; its entry points call into
+`Analysis.fs`, which wires them up in its `main`.
 
 `LibExecution` is referenced/used by this project to support basic types and
 evaluation of Dark code. `LibExecutionStdLib` is referenced to provide all
@@ -38,16 +40,13 @@ as DB calls) that need to be run on the backend.
 
 ### BlazorWorker.js
 
-`BlazorWorker.js` is a web worker responsible for:
+`BlazorWorker.js` (bundled into the editor's app.js) starts a module web worker that:
 
-- loading the .NET-compiled artifacts (dotnet.wasm, dlls, etc.)
-- listening for requests from the Editor for evaluations, and sending those
-  requests to `EvalWorker.OnMessage`
-- listening for finished evaluations, and passing those results back to the Editor
+- imports `dotnet.js` from the static host (`/blazor/`, the publish output's
+  `_framework/`), mapping every file it loads through `hashReplacements` so the
+  CDN's content-hashed names work
+- runs `Wasm`'s entry point, then calls `WasmInterop.EvalWorker.OnMessage` for each
+  request from the Editor
+- posts the results (from `EvalWorker.PostMessage`) back to the Editor
 
-This file has been ported from the official `blazor.webassembly.js` file that
-the `dotnet/aspnetcore` repo outputs as part of their `Web.JS` project. The
-porting was required, since the original file does not load well in a web
-worker, due to references of `window` and other constructs. Once official
-support for web workers is present, we will no longer have to support/maintain
-this ported file.
+The name is historical: up to .NET 6 it was a port of Blazor's own loader.

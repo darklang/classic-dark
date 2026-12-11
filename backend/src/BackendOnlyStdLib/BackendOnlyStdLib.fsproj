@@ -2,8 +2,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Library</OutputType>
-    <TargetFramework>net6.0</TargetFramework>
-    <LangVersion>6.0</LangVersion>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>8.0</LangVersion>
     <OtherFlags>--warnaserror</OtherFlags>
     <!-- Publishing configuration -->
     <IsPublishable>false</IsPublishable>
@@ -23,6 +23,7 @@
     <Compile Include="LibDarkInternal.fs" />
     <Compile Include="LibEvent.fs" />
     <Compile Include="HttpQueryEncoding.fs" />
+    <Compile Include="HttpErrorMessages.fs" />
     <Compile Include="LegacyBaseHttpClient.fs" />
     <!-- LegacyHttpClient0 supports LibHttpClient 0-2 -->
     <Compile Include="LegacyHttpClient0.fs" />

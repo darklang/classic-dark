@@ -130,17 +130,32 @@ def get_remote_file_name(file_path):
     return file_path
 
 
-def get_mimetype_temp_dir(mimetype):
+# Hashed names change whenever their contents do, so browsers may keep them
+# forever without revalidating. Unhashed (vendor) files keep GCS's default.
+CACHE_CONTROL_HASHED = "public, max-age=31536000, immutable"
+CACHE_CONTROL_UNHASHED = "public"
+
+
+def cache_control_for(file_path):
+  if should_hash(file_path.replace(ROOT_OF_FILES, '')):
+    return CACHE_CONTROL_HASHED
+  else:
+    return CACHE_CONTROL_UNHASHED
+
+
+def get_mimetype_temp_dir(mimetype, cache_control):
   mimetype_folder = encode_dirname_with_slash(mimetype)
-  return f'{temp_dir}/{mimetype_folder}'
+  hashed = "hashed" if cache_control == CACHE_CONTROL_HASHED else "unhashed"
+  return f'{temp_dir}/{hashed}/{mimetype_folder}'
 
 
 mimetypes_to_process = set()
 for f in static_files_to_copy:
   mimetype = mime_type_for(f)
-  mimetypes_to_process.add(mimetype)
+  cache_control = cache_control_for(f)
+  mimetypes_to_process.add((mimetype, cache_control))
   target_filename = get_remote_file_name(f)
-  target = f'{get_mimetype_temp_dir(mimetype)}/{target_filename}'
+  target = f'{get_mimetype_temp_dir(mimetype, cache_control)}/{target_filename}'
 
   # make sure subfolders are there so the copy doesn't fail
   os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -148,8 +163,8 @@ for f in static_files_to_copy:
   shutil.copy(f, target)
 
 # Copy the files to CDN - one `gcloud storage cp` call per Content-Type
-for mimetype in mimetypes_to_process:
-  mimetype_subfolder = get_mimetype_temp_dir(mimetype)
+for (mimetype, cache_control) in mimetypes_to_process:
+  mimetype_subfolder = get_mimetype_temp_dir(mimetype, cache_control)
   start = time.time()
 
   # Unfortunately, gzip-local overrides the cache-control header, so this doesn't work
@@ -175,7 +190,7 @@ for mimetype in mimetypes_to_process:
   start = time.time()
   command = f'''gsutil \
     -h "Content-Type:{mimetype}" \
-    -h "Cache-Control:public" \
+    -h "Cache-Control:{cache_control}" \
     -m \
     cp -Z -n -r . "{BUCKET}"
   '''

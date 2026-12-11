@@ -13,7 +13,7 @@
     "jsdom": "21.1.0",
     "jsdom-global": "3.0.2",
     "npm-run-all": "4.1.5",
-    "postcss": "8.4.21",
+    "postcss": "8.5.23",
     "postcss-cli": "10.1.0",
     "sass": "1.58.0",
     "tailwind-scrollbar": "2.1.0",
@@ -30,15 +30,15 @@
     "clipboard-copy": "4.0.1",
     "domready": "1.0.8",
     "minimist": "1.2.7",
-    "moment": "2.29.4",
+    "moment": "2.31.0",
     "mouse-wheel": "1.2.0",
     "pusher-js": "8.0.1",
     "rescript-js": "0.7.0",
     "rescript-nodejs": "14.3.1",
-    "rollbar": "2.26.1",
+    "rollbar": "2.26.5",
     "sha2": "1.0.2",
     "tablecloth-rescript": "0.0.8-1",
-    "validator": "13.9.0"
+    "validator": "13.15.22"
   },
   "scripts": {
     "clean": "./scripts/build/_rescript-wrapper.sh clean",

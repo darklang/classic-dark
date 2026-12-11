@@ -17,7 +17,7 @@ executors:
       IN_DEV_CONTAINER: true
     docker:
       # DOCKERFILE_REPO: see Dockerfile note about how this is built.
-      - image: darklang/dark-classic-base:51e1d3f
+      - image: darklang/dark-classic-base:f520742
 
 commands:
   show-large-files-and-directories:
@@ -257,11 +257,11 @@ jobs:
           root: "."
           paths:
             # Just enough for integration tests and deploy
-            - backend/Build/out/ApiServer/Release/net6.0/linux-x64/publish/
-            - backend/Build/out/BwdServer/Release/net6.0/linux-x64/publish/
-            - backend/Build/out/QueueWorker/Release/net6.0/linux-x64/publish/
-            - backend/Build/out/CronChecker/Release/net6.0/linux-x64/publish/
-            - backend/Build/out/ExecHost/Release/net6.0/linux-x64/publish/
+            - backend/Build/out/ApiServer/Release/net10.0/linux-x64/publish/
+            - backend/Build/out/BwdServer/Release/net10.0/linux-x64/publish/
+            - backend/Build/out/QueueWorker/Release/net10.0/linux-x64/publish/
+            - backend/Build/out/CronChecker/Release/net10.0/linux-x64/publish/
+            - backend/Build/out/ExecHost/Release/net10.0/linux-x64/publish/
       - show-large-files-and-directories
       - save_cache:
           paths:
@@ -296,7 +296,7 @@ jobs:
       - run: ./scripts/build/_dotnet-wrapper paket restore
       - run: ./scripts/build/_dotnet-wrapper publish -c Release src/Wasm/Wasm.fsproj
       - run: cp -f backend/src/Wasm/static/BlazorWorker.js backend/static/
-      - run: rsync -a backend/Build/out/Wasm/Release/net6.0/publish/wwwroot/_framework/ backend/static/blazor/
+      - run: rsync -a --delete backend/Build/out/Wasm/Release/net10.0/publish/wwwroot/_framework/ backend/static/blazor/
       - assert-clean-worktree
       - persist_to_workspace:
           root: "."
@@ -358,7 +358,8 @@ jobs:
             - v2-playwright-{{ checksum "package-lock.json" }}
             - v2-playwright
       - show-large-files-and-directories
-      - run: "cd integration-tests && npm install"
+      # Playwright no longer downloads browsers on `npm install`
+      - run: "cd integration-tests && npm install && npx playwright install --with-deps chromium"
       - regenerate-etags
       - run:
           name: Run integration tests
