@@ -38,6 +38,9 @@
 	}
 }
 
+# Certificates through Cloud DNS (DNS-01): issued before DNS points at the VM, so there's no gap at
+# the cutover. Not for names whose _acme-challenge is a CNAME (Google Certificate Manager owns
+# darksa.com and darkstaticassets.com until their load balancers go).
 (wildcard_dns) {
 	tls {
 		dns googleclouddns {
@@ -54,12 +57,14 @@
 www.darklang.com {
 	import maintenance
 	import hsts
+	import wildcard_dns
 	redir https://darklang.com{uri} 301
 }
 
 darklang.com {
 	import maintenance
 	import hsts
+	import wildcard_dns
 	request_body {
 		max_size 100MB
 	}
@@ -123,6 +128,7 @@ https:// {
 # (it already backs a public load balancer today; verify before cutover).
 static.darklang.com {
 	import maintenance
+	import wildcard_dns
 	rewrite * /darklang-static-assets{uri}
 	reverse_proxy https://storage.googleapis.com {
 		header_up Host storage.googleapis.com

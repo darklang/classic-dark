@@ -8,7 +8,7 @@ REGION=us-west1
 ZONE=us-west1-a            # same zone as Cloud SQL dark-west, for the dump/restore
 VM=${VM:-classic}          # VM=classic-staging STAGING=1 for the staging copy (its own secrets)
 STAGING=${STAGING:-}       # 1: no web access, no Caddy, no snapshots or backups (fewer copies of the data)
-MACHINE=e2-standard-2      # 2 vCPU / 8 GB. e2-medium (4 GB) is too tight with Postgres + 4 .NET apps.
+MACHINE=${MACHINE:-e2-standard-2}  # 2 vCPU / 8 GB. MACHINE=e2-standard-8 for the cutover's initial copy (resize back after). e2-medium (4 GB) is too tight with Postgres + 4 .NET apps.
 DATA_DISK="$VM-data"
 DATA_GB=400                # full copy, nothing dropped (~240 GB used today); resize up later is online
 IP_NAME="$VM-ip"
@@ -32,7 +32,9 @@ done
 # Backup bucket (nightly pg_dump), 30-day retention
 [ -n "$STAGING" ] || { gcloud storage buckets describe "gs://$BACKUP_BUCKET" >/dev/null 2>&1 || {
   gcloud storage buckets create "gs://$BACKUP_BUCKET" --project "$PROJECT" --location "$REGION" --uniform-bucket-level-access
-  gcloud storage buckets update "gs://$BACKUP_BUCKET" --lifecycle-file=<(echo '{"rule":[{"action":{"type":"Delete"},"condition":{"age":30}}]}')
+  # a real file: gcloud storage can't read a process substitution (<(...))
+  lc=$(mktemp); echo '{"rule":[{"action":{"type":"Delete"},"condition":{"age":30}}]}' > "$lc"
+  gcloud storage buckets update "gs://$BACKUP_BUCKET" --lifecycle-file="$lc"; rm -f "$lc"
 }
 gcloud storage buckets add-iam-policy-binding "gs://$BACKUP_BUCKET" --member "serviceAccount:$SA@$PROJECT.iam.gserviceaccount.com" --role roles/storage.objectAdmin >/dev/null
 }
