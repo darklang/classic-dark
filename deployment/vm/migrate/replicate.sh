@@ -7,6 +7,7 @@
 #   migrate/replicate.sh proxy                   on the VM: Cloud SQL proxy container "sqlproxy" (below)
 #   migrate/replicate.sh start  '<source URL>' '<replication URL>'   schema + subscription; the copy runs in the background
 #   migrate/replicate.sh status '<source URL>'   tables still copying, and how far behind it is
+#   migrate/replicate.sh indexes                 once every table is copied: build the deferred indexes (below)
 #   migrate/replicate.sh finish '<source URL>'   at cutover, with nothing writing to the source
 #   migrate/replicate.sh proxy-stop              afterwards (copy-back.sh uses the proxy too)
 #
@@ -21,10 +22,15 @@
 # Needs on Cloud SQL: the flag cloudsql.logical_decoding=on, and the replication user (cutover.md:
 # CREATE USER classic_move WITH REPLICATION ... IN ROLE cloudsqlsuperuser; GRANT SELECT ...). Don't run migrations while replicating: schema
 # changes aren't replicated.
+# Secondary indexes and unique constraints are dropped before the copy and rebuilt by `indexes`
+# afterwards (saved in state/deferred-indexes.sql): inserting 62M rows into user_data with its ~10 GB
+# of indexes on an 8 GB VM slowed to ~1M rows/hour once they outgrew memory (staging, Dec 11);
+# without them it copies at millions of rows a minute and the indexes build in one sorted pass.
+# Primary keys stay (replication applies updates by them), as do indexes on tables without one.
 # COMPOSE overrides the compose command (e.g. for a local test); TARGET_DB the database.
 set -euo pipefail
 cd "$(dirname "$0")/.." || exit 1
-USAGE="usage: $0 proxy|start|status|finish|proxy-stop [<source URL>] [<replication URL> (start)]"
+USAGE="usage: $0 proxy|start|status|indexes|finish|proxy-stop [<source URL>] [<replication URL> (start)]"
 CMD=${1:?$USAGE}
 INSTANCE=${INSTANCE:-balmy-ground-195100:us-west1:dark-west}
 
@@ -50,7 +56,8 @@ case "$CMD" in
     exit 0
     ;;
 esac
-SRC=${2:?$USAGE}
+SRC=${2:-}
+[[ -n "$SRC" || "$CMD" == indexes ]] || { echo "$USAGE" >&2; exit 2; }
 COMPOSE=${COMPOSE:-docker compose -p classic --env-file images.env}
 NET=${NET:-classic_backend}
 
@@ -81,13 +88,29 @@ END $$;
 SQL
     echo "target: schema"
     docker run --rm --network "$NET" postgres:16 pg_dump "$SRC" --schema-only --no-owner --no-privileges --no-publications --no-subscriptions | dst > /dev/null
+    mkdir -p state
+    echo "target: defer secondary indexes and unique constraints until after the copy"
+    dst < migrate/deferred-indexes.sql | sed -n 's/^build|//p' > state/deferred-indexes.sql
+    dst < migrate/deferred-indexes.sql | sed -n 's/^drop|//p' | dst > /dev/null
+    echo "  $(wc -l < state/deferred-indexes.sql) to build later with: $0 indexes"
     echo "target: subscription (the copy starts now, in the background)"
     SUB=${3:?$USAGE}
     dst -c "CREATE SUBSCRIPTION classic_move CONNECTION '$SUB' PUBLICATION classic_move"
     echo "follow it with: $0 status '<source URL>'"
     ;;
 
+  indexes)
+    not_ready=$(dst -c "SELECT count(*) FROM pg_subscription_rel WHERE srsubstate <> 'r'")
+    if [[ "$not_ready" != 0 ]]; then echo "$not_ready tables are still in their initial copy; wait (status)" >&2; exit 1; fi
+    [[ -s state/deferred-indexes.sql ]] || { echo "no deferred indexes to build" >&2; exit 0; }
+    echo "building $(wc -l < state/deferred-indexes.sql) indexes (replication catches up afterwards)"
+    { echo "SET maintenance_work_mem = '1GB'; SET max_parallel_maintenance_workers = 2;"; cat state/deferred-indexes.sql; } | dst
+    rm state/deferred-indexes.sql
+    echo "indexes built"
+    ;;
+
   status)
+    [[ -s state/deferred-indexes.sql ]] && echo "indexes not built yet: run '$0 indexes' once every table is copied"
     dst -c "SELECT count(*) FILTER (WHERE srsubstate = 'r') || ' of ' || count(*) || ' tables copied and streaming' FROM pg_subscription_rel"
     behind=$(src -c "SELECT pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)) FROM pg_replication_slots WHERE slot_name = 'classic_move'")
     echo "behind the source by: $behind"
@@ -99,6 +122,7 @@ SQL
       echo "$not_ready tables are still in their initial copy; wait (status)" >&2
       exit 1
     fi
+    if [[ -s state/deferred-indexes.sql ]]; then echo "indexes not built yet: run $0 indexes first" >&2; exit 1; fi
     target_lsn=$(src -c "SELECT pg_current_wal_lsn()")
     echo "waiting for the target to reach the source's position $target_lsn"
     until [[ "$(src -c "SELECT confirmed_flush_lsn >= '$target_lsn' FROM pg_replication_slots WHERE slot_name = 'classic_move'")" == t ]]; do sleep 1; done
