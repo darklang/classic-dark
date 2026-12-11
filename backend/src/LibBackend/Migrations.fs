@@ -16,6 +16,14 @@ module Telemetry = LibService.Telemetry
 open Prelude
 open Tablecloth
 
+/// Migrations can legitimately run for minutes (e.g. CREATE INDEX CONCURRENTLY on a
+/// big table), longer than Npgsql's default 30s command timeout, which would cancel
+/// them halfway (leaving an invalid index behind). So they get no command timeout.
+let private connectWithoutTimeout () : Sql.SqlProps =
+  Npgsql.FSharp.Sql.connect (
+    LibService.DBConnection.connectionString + ";Command Timeout=0"
+  )
+
 let isInitialized () : bool =
   Sql.query
     "SELECT TRUE
@@ -55,7 +63,9 @@ let runSystemMigration (name : string) (sql : string) : unit =
   // allow special "pragma" to skip wrapping in a transaction
   // be VERY careful with this!
   | "--#[no_tx]" :: _ ->
-    Sql.query sql |> Sql.executeStatementSync
+    connectWithoutTimeout ()
+    |> Npgsql.FSharp.Sql.query sql
+    |> Sql.executeStatementSync
 
     Sql.query recordMigrationStmt
     |> Sql.parameters recordMigrationParams
@@ -67,7 +77,7 @@ let runSystemMigration (name : string) (sql : string) : unit =
     let sql = $"DO $do$\nBEGIN\n{sql};\nEND\n$do$"
 
     let counts =
-      LibService.DBConnection.connect ()
+      connectWithoutTimeout ()
       |> Sql.executeTransaction [ sql, []
                                   recordMigrationStmt, [ recordMigrationParams ] ]
 
