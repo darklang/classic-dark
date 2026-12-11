@@ -72,6 +72,11 @@ Plus **one Cloud SQL restart of about 1.5 min**, days ahead at a quiet hour, to 
 - [ ] Production VM provisioned (`host/provision.sh`; it sets itself up at boot), then `host/deploy <commit>` to pull and start the images. It boots in **standby** (maintenance page on; only Caddy, Postgres and domaincheck run), and **stays in standby until step 6 of the switch**, so its replicated copy can never run crons or workers alongside GKE, even if it reboots. Check with `scripts/standby status` and `dc ps`. DNS doesn't point at it yet.
 - [ ] `migrate/replicate.sh proxy`, then `migrate/replicate.sh start 'postgresql://postgres:<password>@sqlproxy:5432/postgres' 'postgresql://classic_move:<password>@sqlproxy:5432/postgres'`. The initial copy runs for hours in the background; production is unaffected. Check `status` now and then. Once every table is copied, `migrate/replicate.sh indexes` builds the secondary indexes that `start` deferred (tens of minutes; replication catches up afterwards).
 - [ ] **No migrations from now until the cutover:** schema changes don't replicate.
+- [ ] **Faster copy** (Dec 11: 239 GB in ~1 h 45 min, then 43 min of index builds): provision with
+  `MACHINE=e2-standard-8` and on the VM `ALTER SYSTEM SET max_wal_size = '16GB'`. Afterwards `ALTER SYSTEM
+  RESET max_wal_size`, then stop the VM, `gcloud compute instances set-machine-type classic --machine-type
+  e2-standard-2`, start it. The boot re-applies the firewall, which drops the proxy's metadata exception:
+  `replicate.sh proxy-stop; replicate.sh proxy`. Replication resumes by itself.
 
 ## T-1 day
 
@@ -86,6 +91,10 @@ Plus **one Cloud SQL restart of about 1.5 min**, days ahead at a quiet hour, to 
 
 ## T-0: the switch (about 5–10 minutes)
 
+Scripted in `migrate/switch/` (each checks its result and stops at the first problem; `--dry-run` where it changes GCP):
+`gke.sh down` and `dns.sh vm` (from a machine with kubectl and gcloud), then on the VM via `on-vm.sh`:
+`finish.sh` (steps 2–5) and `open.sh` (steps 6–7). To undo: `dns.sh gke`, `gke.sh up`.
+
 1. **Stop writes to Cloud SQL and send traffic to the VM**, at the same moment:
    - scale GKE to 0: `kubectl scale deploy --all --replicas=0 -n darklang; kubectl scale deploy cronchecker-deployment --replicas=0 -n default`;
    - flip DNS to the VM's IP. Visitors see the VM's maintenance page as DNS updates (TTL 60 s).
@@ -97,6 +106,7 @@ Plus **one Cloud SQL restart of about 1.5 min**, days ahead at a quiet hour, to 
 7. **Smoke test** from the VM itself, still behind the maintenance page (requests from the VM bypass it): `curl --resolve darklang.com:443:127.0.0.1 https://darklang.com/login` etc. Then `scripts/maintenance off`.
 8. The queue keeps using the same Pub/Sub topic and subscription; check the queueworker is consuming. Raise the DNS TTLs back to 900.
 9. `migrate/replicate.sh proxy-stop` (start it again if a rollback needs copy-back).
+10. For the before/after report: `host/sampler.sh` as `systemd-run --unit classic-sampler` (CPU, memory, disk, per-container use every minute, in `/mnt/classic/sampler/`).
 
 ## Rollback (any time in the first week)
 
