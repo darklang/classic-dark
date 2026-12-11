@@ -24,8 +24,15 @@ echo "  $(wc -l < "$WORK/log.csv") changes"
 cp migrate/copy-back-apply.sql "$WORK/apply.sql"
 target_psql() { docker run --rm -i --network "${TARGET_NETWORK:-host}" -v "$WORK:/w" postgres:16 psql "$TARGET" -v ON_ERROR_STOP=1 "$@"; }
 if ! target_psql -qtAc "SET session_replication_role = replica" > /dev/null 2>&1; then
-  echo "  (no rights for replica mode: applying with FK checks on)"
-  sed -i '/session_replication_role/d' "$WORK/apply.sql"
+  # Cloud SQL refuses replica mode (checked Dec 11). Its app user owns the tables, so it may switch
+  # off their own triggers instead, inside the transaction: replayed rows keep their recorded
+  # values (the set_*_timestamp triggers would overwrite updated_at with the replay time).
+  # Foreign keys stay checked; replaying in the original order satisfies them (no cascades).
+  tables=$(target_psql -qtAc "SELECT string_agg(DISTINCT format('%I', c.relname), ' ') FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND NOT t.tgisinternal")
+  off=""; on=""
+  for t in $tables; do off+="ALTER TABLE $t DISABLE TRIGGER USER; "; on+="ALTER TABLE $t ENABLE TRIGGER USER; "; done
+  echo "  (no rights for replica mode: user triggers off during the replay on: ${tables:-none}; FK checks on)"
+  sed -i "s/^SET session_replication_role = replica;$/$off/; s/^RESET session_replication_role;$/$on/" "$WORK/apply.sql"
 fi
 
 echo "applying to the target in one transaction"

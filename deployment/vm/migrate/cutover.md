@@ -63,7 +63,7 @@ Plus **one Cloud SQL restart of about 1.5 min**, days ahead at a quiet hour, to 
   - user code calling an outside URL through tunnel2;
   - **user code CANNOT reach** 169.254.169.254, `postgres:5432`, `apiserver:9001`, the VM's port 22.
 - [ ] **Restore drill from the VM's own backups:** last night's `backup.sh` dump into a scratch database, and a copy of the data disk from a snapshot. A backup that's never been restored isn't proven.
-- [ ] **Copy-back into a Cloud SQL clone:** install `copy-back-install.sql` on staging, write through the editor and apps, then `migrate/copy-back.sh` into a clone of Cloud SQL. (Tested locally: 7,189 changes, all 21 tables identical; this checks Cloud SQL's permissions, which may refuse replica mode.)
+- [x] **Copy-back against Cloud SQL's permissions:** Cloud SQL refuses replica mode (`SET session_replication_role`, probed Dec 11 in a rolled-back transaction). `copy-back.sh` then switches off the tables' own triggers for the replay (the app user owns the tables), so `updated_at` keeps the VM's values; foreign keys stay checked and hold in the original order (none cascade). `migrate/copy-back-test.sh <schema.sql>` runs it as a non-superuser against Cloud SQL's real schema (`pg_dump --schema-only --no-owner --no-privileges --schema=public`): every table identical. (Earlier, as superuser: 7,189 changes from load-test traffic, all 21 tables identical.)
 - [ ] Measure trace growth (rows and GB per week) and check the 400 GB disk lasts.
 - [ ] **Delete staging and every copy it made:** the VM, its data disk and snapshots, its backup bucket, its secrets and service account, and the Cloud SQL clone. Check with `gcloud compute disks list`, `snapshots list`, `storage ls`.
 
