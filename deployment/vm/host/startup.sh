@@ -52,6 +52,26 @@ fetch "$VM-secrets-env" env/secrets.env
 fetch "$VM-soketi-env" env/soketi.env
 fetch "$VM-clouddns-dns01" secrets/clouddns-dns01.json
 fetch "$VM-flags-json" flags/flags.json   # not secret, but names customers' canvases
+# Staging runs production's config (env/app.env) against its own copy of the data: make sure
+# it can't touch production's queue, error tracker, traces or trace bucket. (Its secrets already
+# hold no credentials for them, and containers can't reach the metadata server; this doesn't rely
+# on that.) The `none`s fill settings that are required at startup but deliberately absent.
+if [ "$(meta classic-staging)" = true ]; then
+  cat >> env/secrets.env <<'EOF'
+DARK_CONFIG_QUEUE_PUBSUB_PROJECT_ID=classic-staging-no-pubsub
+DARK_CONFIG_QUEUE_PUBSUB_TOPIC_NAME=classic-staging-no-topic
+DARK_CONFIG_QUEUE_PUBSUB_SUBSCRIPTION_NAME=classic-staging-no-subscription
+DARK_CONFIG_QUEUE_PUBSUB_CREDENTIALS=none
+DARK_CONFIG_TRACE_STORAGE_BUCKET_NAME=classic-staging-no-bucket
+DARK_CONFIG_TRACE_STORAGE_CREDENTIALS=none
+DARK_CONFIG_ROLLBAR_ENABLED=n
+DARK_CONFIG_ROLLBAR_ENVIRONMENT=staging
+DARK_CONFIG_ROLLBAR_POST_SERVER_ITEM=none
+DARK_CONFIG_TELEMETRY_EXPORTER=none
+DARK_CONFIG_HONEYCOMB_API_KEY=none
+DARK_CONFIG_LAUNCHDARKLY_SDK_API_KEY=none
+EOF
+fi
 [ -f images.env ] || cp images.env.example images.env   # host/deploy sets VERSION
 
 # 5. Units (from the checkout), then start everything.
