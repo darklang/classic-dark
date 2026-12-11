@@ -32,9 +32,10 @@ plain restart failed about 4%.
   (a single-file bind mount keeps the old file after `git checkout`). After deploying a commit
   that changes `caddy/Caddyfile`, run `dc restart caddy` at a quiet moment: connections are
   refused for a second or two while it restarts (certificates are kept in its volume).
-- **Database migrations are not run by deploys** (same as before). After merging one:
-  `dc exec exechost ./app/ExecHost migrations list`, then `… migrations run`.
-  Migrations starting with `--#[no_tx]` build indexes with `CREATE INDEX CONCURRENTLY`: safe
+- **Database migrations run at the start of each deploy** (`host/deploy`, skipped in standby),
+  before any server is replaced, so they must work with the version still running. If they
+  fail, the deploy stops on the previous version. By hand: `dc exec exechost ./app/ExecHost
+  migrations list`, then `… migrations run`. Migrations starting with `--#[no_tx]` build indexes with `CREATE INDEX CONCURRENTLY`: safe
   to run while serving (on big tables they take minutes). If one is interrupted, Postgres
   keeps a half-built index that `IF NOT EXISTS` would then skip, so check in psql
   `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`, `DROP INDEX CONCURRENTLY`
