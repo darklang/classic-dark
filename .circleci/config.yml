@@ -517,29 +517,10 @@ workflows:
             - build-blazor
             - build-client
 
-      # actual deploy
-      - deploy:
-          context:
-            - gcp context
-          filters:
-            branches:
-              only: main
-          requires:
-            - deploy-lock
-            - validate-honeycomb-config
-            # - integration-tests
-            - build-client # integration tests are disabled
-            - build-blazor # integration tests are disabled
-            - build-backend # integration tests are disabled
-            - push-containers-to-gcp
-            - push-assets-to-gcp
-            - static-checks
-            - predeployment-checks
-
-      - deploy-lock:
-          filters:
-            branches:
-              only: main
+      # No GKE deploy: production runs on the one VM (deployment/vm) since the cutover. A GKE
+      # deploy would re-apply the deployments and scale GKE back up next to the VM (crons and
+      # queue twice). CI still builds and pushes the images; deploy them with the VM's
+      # host/deploy (deployment/vm/OPERATIONS.md) until there's a CI job for it.
 
       - notify-non-deploy:
           filters:
