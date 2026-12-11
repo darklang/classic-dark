@@ -78,5 +78,8 @@ fw() { g compute firewall-rules describe "$1" >/dev/null 2>&1 || g compute firew
 fw "$VM-ssh-iap" --allow tcp:22 --source-ranges 35.235.240.0/20 --priority 900
 fw "$VM-deny-rest" --action DENY --rules all --source-ranges 0.0.0.0/0 --priority 950
 
+# CI deploys (production only): CircleCI may run host/deploy, nothing else
+[ -n "$STAGING" ] || VM=$VM PROJECT=$PROJECT ZONE=$ZONE "$(dirname "$0")/ci-access.sh"
+
 echo "VM $VM created. Static IP: $(g compute addresses describe "$IP_NAME" --region "$REGION" --format='value(address)')"
 echo "It sets itself up on first boot (startup.sh): checkout, secrets, units. Watch: gcloud compute ssh $VM --zone $ZONE --tunnel-through-iap -- journalctl -t classic-startup -f"

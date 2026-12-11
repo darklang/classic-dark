@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# CI: deploy a commit to the one VM (deployment/vm). Tags the images CI just pushed with the
+# commit (host/deploy pulls <image>:<commit>), then runs host/deploy on the VM over IAP SSH.
+#   scripts/deployment/vm-deploy --manifest=gcr-image-ids.json <commit>
+# The CI service account may do exactly this (deployment/vm/host/ci-access.sh).
+set -euo pipefail
+PROJECT=${PROJECT:-balmy-ground-195100}
+ZONE=${ZONE:-us-west1-a}
+VM=${VM:-classic}
+MANIFEST=
+for a in "$@"; do case $a in --manifest=*) MANIFEST=${a#--manifest=} ;; *) COMMIT=$a ;; esac; done
+[[ -n $MANIFEST && -n ${COMMIT:-} ]] || { echo "usage: $0 --manifest=<file> <commit>" >&2; exit 2; }
+TAG=${COMMIT:0:12}
+
+# The images the VM runs (deployment/vm/compose.yml); the manifest maps each to its image id.
+for c in gcp-fsharp-apiserver gcp-fsharp-bwdserver gcp-fsharp-queueworker gcp-fsharp-cronchecker gcp-exechost tunnel2; do
+  id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$MANIFEST" "$c")
+  gcloud container images add-tag --quiet "gcr.io/$PROJECT/$c:$id" "gcr.io/$PROJECT/$c:$TAG" > /dev/null
+  echo "tagged $c:$id as $TAG"
+done
+
+# --if-newer: CI jobs can finish out of order; never replace a newer deploy with an older one.
+gcloud compute ssh "$VM" --project "$PROJECT" --zone "$ZONE" --tunnel-through-iap --quiet \
+  --command "sudo /mnt/classic/vm/host/deploy --if-newer $TAG"

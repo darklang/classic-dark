@@ -16,9 +16,14 @@ deployed commit. Don't edit files there by hand; the next deploy resets them. Ch
 
 ## Deploying
 
-CI deploys every commit to main: it builds the images (`containers/build --push`),
-then runs `host/deploy <commit>` on the VM over IAP SSH. `host/deploy` checks out that
-commit's `deployment/` files, points `images.env` at the new images and pulls them. **No
+CI deploys every commit to main once it has passed the checks (CircleCI job `deploy-vm`,
+`scripts/deployment/vm-deploy`): it tags the images it just pushed with the commit, then runs
+`sudo host/deploy --if-newer <commit>` on the VM over IAP SSH. Deploys run one at a time (a
+CircleCI serial group, and a lock in `host/deploy`), and `--if-newer` skips a commit older than
+the one already live, so jobs finishing out of order can't go backwards. CI's service account
+can do exactly this and no more (`host/ci-access.sh`): it logs in as a plain OS Login user whose
+only sudo rule is that command. `host/deploy` checks out that commit's `deployment/` files,
+points `images.env` at the new images and pulls them. **No
 downtime:** apiserver and bwdserver are replaced one at a time by `host/roll`, which starts the
 new container next to the old one and only stops the old one once the new one is healthy (Caddy
 retries anything refused meanwhile). If a new one never gets healthy, the deploy stops and
@@ -27,7 +32,8 @@ cronchecker, exechost) restart, which nobody sees. Tested under load: 0 failed r
 plain restart failed about 4%.
 
 - **By hand / roll back:** `gcloud compute ssh classic --zone us-west1-a --tunnel-through-iap -- sudo /mnt/classic/vm/host/deploy <commit>`.
-  Any commit of main CI has built works, including older ones.
+  Any commit of main CI has built works, including older ones (without `--if-newer`). A rollback
+  stays until the next merge to main deploys again; hold merges meanwhile.
 - **Caddyfile changes are not picked up by deploys.** Caddy keeps the file it started with
   (a single-file bind mount keeps the old file after `git checkout`). After deploying a commit
   that changes `caddy/Caddyfile`, run `dc restart caddy` at a quiet moment: connections are

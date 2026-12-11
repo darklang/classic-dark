@@ -454,6 +454,17 @@ jobs:
       - slack-notify-deploy
       - deploy-lock-remove-on-fail
 
+  deploy-vm:
+    executor: in-container
+    steps:
+      - darkcheckout
+      - auth-with-gcp: { background: false }
+      - attach_workspace: { at: "." }
+      - run:
+          name: Deploy to the VM
+          command: scripts/deployment/vm-deploy --manifest=gcr-image-ids.json "$CIRCLE_SHA1"
+      - slack-notify-deploy
+
   notify-non-deploy:
     executor: simple-executor
     steps:
@@ -517,10 +528,25 @@ workflows:
             - build-blazor
             - build-client
 
-      # No GKE deploy: production runs on the one VM (deployment/vm) since the cutover. A GKE
-      # deploy would re-apply the deployments and scale GKE back up next to the VM (crons and
-      # queue twice). CI still builds and pushes the images; deploy them with the VM's
-      # host/deploy (deployment/vm/OPERATIONS.md) until there's a CI job for it.
+      # Deploy to the one VM (deployment/vm). There's no GKE deploy any more: it would re-apply
+      # the deployments and scale GKE back up next to the VM (crons and queue twice).
+      - deploy-vm:
+          context:
+            - gcp context
+          filters:
+            branches:
+              only: main
+          # one at a time, in order; host/deploy --if-newer also skips a commit older than the live one
+          serial-group: << pipeline.project.slug >>/deploy-vm
+          requires:
+            - validate-honeycomb-config
+            - build-client
+            - build-blazor
+            - build-backend
+            - push-containers-to-gcp
+            - push-assets-to-gcp
+            - static-checks
+            - predeployment-checks
 
       - notify-non-deploy:
           filters:
