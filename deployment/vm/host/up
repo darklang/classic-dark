@@ -22,11 +22,15 @@ fi
 edge=(caddy domaincheck)
 if [[ -e state/no-edge ]]; then "${C[@]}" stop "${edge[@]}"; edge=(); fi
 if [[ -e state/standby ]]; then
-  "${C[@]}" stop apiserver bwdserver queueworker cronchecker exechost tunnel2 soketi
+  # everything except postgres and the edge (on staging that includes the emulators)
+  mapfile -t others < <("${C[@]}" config --services | grep -vxE 'postgres|caddy|domaincheck')
+  "${C[@]}" stop "${others[@]}"
   "${C[@]}" up -d --no-deps --remove-orphans postgres "${edge[@]}"
   echo "standby: only postgres ${edge[*]} running"
 elif [[ -e state/no-edge ]]; then
-  "${C[@]}" up -d --remove-orphans postgres apiserver bwdserver queueworker cronchecker exechost tunnel2 soketi
+  # everything except the edge (on staging that includes compose.staging.yml's emulators)
+  mapfile -t services < <("${C[@]}" config --services | grep -vxE 'caddy|domaincheck')
+  "${C[@]}" up -d --remove-orphans "${services[@]}"
 else
   "${C[@]}" up -d --remove-orphans
 fi

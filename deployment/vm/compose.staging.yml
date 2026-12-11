@@ -1,0 +1,14 @@
+# Staging only (startup.sh adds it via COMPOSE_FILE in images.env): Google's Pub/Sub emulator
+# and a fake Cloud Storage server stand in for the real queue and trace bucket, so staging's
+# copy of production can run every server without any path to production's queue or traces.
+services:
+  pubsub:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    command: ["gcloud", "beta", "emulators", "pubsub", "start", "--host-port=0.0.0.0:8085", "--project=classic-staging"]
+    networks: [backend]
+    restart: unless-stopped
+  fakegcs:
+    image: fsouza/fake-gcs-server:1.49
+    command: ["-scheme", "http", "-port", "4443", "-public-host", "fakegcs:4443"]
+    networks: [backend]
+    restart: unless-stopped
