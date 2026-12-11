@@ -54,8 +54,8 @@ fetch "$VM-clouddns-dns01" secrets/clouddns-dns01.json
 fetch "$VM-flags-json" flags/flags.json   # not secret, but names customers' canvases
 [ -f images.env ] || cp images.env.example images.env   # host/deploy sets VERSION
 # Staging runs production's config (env/app.env) against its own copy of the data: make sure
-# it can't touch production's queue, error tracker, traces or trace bucket. The queue and trace
-# bucket go to emulators (compose.staging.yml); Rollbar and telemetry are off. (Its secrets hold
+# it can't touch production's queue, error tracker, traces, trace bucket or analytics. The queue and
+# trace bucket go to emulators (compose.staging.yml); Rollbar, telemetry and Heap are off. (Its secrets hold
 # no credentials for any of them anyway; this doesn't rely on that.) The `none`s fill settings
 # that are required at startup but deliberately absent from staging's secrets.
 if [ "$(meta classic-staging)" = true ]; then
@@ -76,6 +76,7 @@ DARK_CONFIG_ROLLBAR_POST_SERVER_ITEM=none
 DARK_CONFIG_TELEMETRY_EXPORTER=none
 DARK_CONFIG_HONEYCOMB_API_KEY=none
 DARK_CONFIG_LAUNCHDARKLY_SDK_API_KEY=none
+DARK_CONFIG_HEAPIO_ID=none
 EOF
   grep -q '^COMPOSE_FILE=' images.env || echo 'COMPOSE_FILE=compose.yml:compose.staging.yml' >> images.env
 fi
