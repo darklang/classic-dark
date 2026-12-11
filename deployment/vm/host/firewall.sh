@@ -19,6 +19,13 @@ PUBLIC_IP="${PUBLIC_IP:-$(curl -fsS --max-time 3 -H 'Metadata-Flavor: Google' \
   http://169.254.169.254/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip || true)}"
 if [[ -z "$PUBLIC_IP" ]]; then echo "set PUBLIC_IP (not on GCE)" >&2; exit 1; fi
 
+# Traffic between two containers on the same Docker network is bridged, and skips iptables
+# unless br_netfilter is on (Debian doesn't load it). Without it, tunnel2 could reach the servers
+# that share the tunnel network with it (e.g. apiserver:9001): the private-range rules below
+# never saw that traffic. Found by vm-smoke.sh on staging, Dec 11.
+modprobe br_netfilter
+echo 1 > /proc/sys/net/bridge/bridge-nf-call-iptables
+
 iptables -N DOCKER-USER 2>/dev/null || true
 iptables -F DOCKER-USER
 
