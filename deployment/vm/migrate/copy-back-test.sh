@@ -15,7 +15,7 @@ trap 'docker rm -f "$name" > /dev/null; docker network rm "$net" > /dev/null' EX
 su_() { docker exec -i "$name" psql -U postgres -v ON_ERROR_STOP=1 -qtA "$@"; }
 app() { local db=$1; shift; docker exec -i -e PGPASSWORD=app "$name" psql -h 127.0.0.1 -U app -d "$db" -v ON_ERROR_STOP=1 -qtA "$@"; }
 # the image starts Postgres, initialises, then restarts it: wait for the restart
-until docker logs "$name" 2>&1 | grep -q 'PostgreSQL init process complete'; do sleep 0.5; done
+until grep -q 'PostgreSQL init process complete' <<< "$(docker logs "$name" 2>&1)"; do sleep 0.5; done
 until su_ -c 'select 1' > /dev/null 2>&1; do sleep 0.5; done
 
 su_ -c "CREATE ROLE app LOGIN PASSWORD 'app' NOSUPERUSER" -c "CREATE DATABASE vm OWNER app"
