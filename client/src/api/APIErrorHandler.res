@@ -6,6 +6,25 @@ module Http = Tea.Http
 
 type t = APIError.t
 
+// A tab stuck behind a gateway error fails every poll (about once a second). Report those at most
+// once every 10 minutes per tab: enough to notice, say, a request that crashes the apiserver,
+// without one tab flooding Rollbar. Other errors are reported as before.
+let lastGatewayReport: ref<option<float>> = ref(None)
+let gatewayReportIntervalMs = 600000.0
+
+let gatewayReportAllowed = (e: t): bool =>
+  if APIError.isGatewayError(e) {
+    let now = Js.Date.now()
+    switch lastGatewayReport.contents {
+    | Some(last) if now -. last < gatewayReportIntervalMs => false
+    | _ =>
+      lastGatewayReport := Some(now)
+      true
+    }
+  } else {
+    true
+  }
+
 let sendRollbar = (m: AppTypes.model, e: t): unit => {
   let customContext = Json_encode_extended.object_(list{
     ("httpResponse", Encoders.httpError(e.originalError)),
@@ -58,7 +77,7 @@ let handle = (m: AppTypes.model, apiError: t): (AppTypes.model, AppTypes.cmd) =>
       SavedUserSettings.save(m)
       Webapi.Dom.location->Webapi.Dom.Location.reload
     })
-  } else if !ignore && APIError.shouldRollbar(apiError) {
+  } else if !ignore && APIError.shouldRollbar(apiError) && gatewayReportAllowed(apiError) {
     Cmd.call(_ => sendRollbar(m, apiError))
   } else {
     Cmd.none

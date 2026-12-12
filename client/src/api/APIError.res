@@ -47,21 +47,23 @@ let shouldDisplayToUser = (e: t): bool =>
     }
   }
 
+// 502/503/504 come from the proxy or load balancer (or the maintenance page), never from Dark's
+// own code: the server couldn't be reached or didn't answer
+let isGatewayError = (e: t): bool =>
+  switch e.originalError {
+  | Http.BadStatus(response) =>
+    response.status.code == 502 || response.status.code == 503 || response.status.code == 504
+  | _ => false
+  }
+
 let shouldRollbar = (e: t): bool =>
   switch e.originalError {
   | Http.BadUrl(_) | Http.Timeout | Http.BadPayload(_) => true
   | Http.NetworkError => // Don't rollbar if the internet is down
     false
   | Http.BadStatus(response) =>
-    switch response.status.code {
     // Don't rollbar if you aren't logged in
-    | 401 => false
-    // Gateway errors come from the load balancer or proxy (or the maintenance page), not from
-    // Dark's code: server-side monitoring sees them, and the editor polls every second, so each
-    // open tab would report every poll until it's fixed
-    | 502 | 503 | 504 => false
-    | _ => true
-    }
+    response.status.code != 401
   | Http.Aborted => // Don't rollbar if the client aborted the request
     false
   }
