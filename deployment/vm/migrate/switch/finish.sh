@@ -4,9 +4,9 @@ set -euo pipefail
 cd /mnt/classic/vm
 src() { docker run --rm -i --network classic_backend postgres:16 psql "$SRC" -v ON_ERROR_STOP=1 -qtA "$@"; }
 dst() { docker compose -p classic --env-file images.env exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -qtA' ; }
-echo "== 3. app connections on Cloud SQL (must be 0)"
+echo "== 3. client connections on Cloud SQL, any user but Cloud SQL's own agent (must be 0)"
 for _ in $(seq 1 24); do
-  n=$(src -c "select count(*) from pg_stat_activity where usename = current_user and backend_type = 'client backend' and pid <> pg_backend_pid() and application_name <> 'psql'")
+  n=$(src -c "select count(*) from pg_stat_activity where backend_type = 'client backend' and pid <> pg_backend_pid() and usename is distinct from 'cloudsqladmin'")
   echo "   $n"; [ "$n" = 0 ] && break; sleep 5
 done
 [ "$n" = 0 ] || { echo "STOP: Cloud SQL still has $n app connections"; exit 1; }
