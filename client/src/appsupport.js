@@ -150,6 +150,11 @@ let searchParams = new URL(window.location.href).searchParams;
 if (searchParams.get("use-assets-tunnel") !== null)
   rollbarConfig.enabled = false;
 
+// One tab can't flood Rollbar (the editor polls every second, and a stuck tab used to report each
+// failure until Rollbar's own limit): a few reports a minute, and a cap per page load.
+rollbarConfig.itemsPerMinute = 5;
+rollbarConfig.maxItems = 50;
+
 var Rollbar = rollbar.init(rollbarConfig);
 window.Rollbar = Rollbar;
 

@@ -47,6 +47,15 @@ let shouldDisplayToUser = (e: t): bool =>
     }
   }
 
+// 502/503/504 come from the proxy or load balancer (or the maintenance page), never from Dark's
+// own code: the server couldn't be reached or didn't answer
+let isGatewayError = (e: t): bool =>
+  switch e.originalError {
+  | Http.BadStatus(response) =>
+    response.status.code == 502 || response.status.code == 503 || response.status.code == 504
+  | _ => false
+  }
+
 let shouldRollbar = (e: t): bool =>
   switch e.originalError {
   | Http.BadUrl(_) | Http.Timeout | Http.BadPayload(_) => true
