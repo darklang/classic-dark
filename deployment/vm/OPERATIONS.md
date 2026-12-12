@@ -39,6 +39,9 @@ plain restart failed about 4%.
   main is refused; in an emergency, add `--unmerged` (by hand only: CI's sudo rule can't).
 - **The VM's settings apply on deploy:** a change to `host/configure` or a unit in `host/` reaches
   the VM with the next deploy, without restarting anything. `host/startup.sh` (boot) runs it too.
+  Boot runs `host/startup.sh` from the checkout, so it's always the deployed version: the VM's
+  metadata holds only the stub `host/boot.sh`. To put that stub on an older VM:
+  `gcloud compute instances add-metadata <vm> --zone us-west1-a --metadata-from-file startup-script=deployment/vm/host/boot.sh`.
 - **Caddyfile changes apply on deploy:** `host/deploy` runs `caddy reload` when the commit changed
   `caddy/Caddyfile` (no downtime; an invalid file is refused and the old config stays). By hand:
   `dc exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`.

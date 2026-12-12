@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GCE startup script (runs as root on every boot). Idempotent.
+# Runs as root at every boot (host/boot.sh, the GCE startup-script, runs this file from the checkout). Idempotent.
 set -euo pipefail
 exec > >(logger -t classic-startup) 2>&1
 
