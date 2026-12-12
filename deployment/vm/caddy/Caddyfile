@@ -68,6 +68,10 @@ darklang.com {
 	request_body {
 		max_size 100MB
 	}
+	# Compress text responses when the browser asks (Accept-Encoding), as the apiserver's nginx did
+	# for all of darklang.com: the editor's large JSON (initial_load, traces) and the site's pages.
+	# Caddy skips small responses, non-text types, and anything already encoded.
+	encode zstd gzip
 	# Editor real-time updates: self-hosted Pusher (Soketi). The editor's sockets go to
 	# wss://darklang.com/pusher/app/<key> (rewritten in ui.html).
 	handle_path /pusher/* {
@@ -76,9 +80,6 @@ darklang.com {
 	# Same match as the old nginx: these paths anywhere in the URL go to the apiserver.
 	@apiserver path_regexp apiserver (/a/|/api/|/login|/logout|/check-apiserver)
 	handle @apiserver {
-		# The editor's API responses (initial_load, traces) are large JSON and the apiserver
-		# doesn't compress them. Only when the browser asks (Accept-Encoding).
-		encode zstd gzip
 		reverse_proxy apiserver:9001 {
 			# A server being replaced (host/roll) refuses new connections for a moment: retry, don't fail.
 			lb_try_duration 15s
