@@ -22,8 +22,10 @@ CI deploys every commit to main once it has passed the checks (CircleCI job `dep
 CircleCI serial group, and a lock in `host/deploy`), and `--if-newer` skips a commit older than
 the one already live, so jobs finishing out of order can't go backwards. CI's service account
 can do exactly this and no more (`host/ci-access.sh`): it logs in as a plain OS Login user whose
-only sudo rule is that command. `host/deploy` checks out that commit's `deployment/` files,
-points `images.env` at the new images and pulls them. **No
+only sudo rule is that command, and it can't forward ports or open a terminal. Only commits on
+main deploy. `host/deploy` checks out that commit's `deployment/` files, applies the VM's own
+settings from them (`host/configure`: systemd units, CI's access, automatic updates), points
+`images.env` at the new images and pulls them. **No
 downtime:** apiserver and bwdserver are replaced one at a time by `host/roll`, which starts the
 new container next to the old one and only stops the old one once the new one is healthy (Caddy
 retries anything refused meanwhile). If a new one never gets healthy, the deploy stops and
@@ -33,7 +35,10 @@ plain restart failed about 4%.
 
 - **By hand / roll back:** `gcloud compute ssh classic --zone us-west1-a --tunnel-through-iap -- sudo /mnt/classic/vm/host/deploy <commit>`.
   Any commit of main CI has built works, including older ones (without `--if-newer`). A rollback
-  stays until the next merge to main deploys again; hold merges meanwhile.
+  stays until the next merge to main deploys again; hold merges meanwhile. A commit that isn't on
+  main is refused; in an emergency, add `--unmerged` (by hand only: CI's sudo rule can't).
+- **The VM's settings apply on deploy:** a change to `host/configure` or a unit in `host/` reaches
+  the VM with the next deploy, without restarting anything. `host/startup.sh` (boot) runs it too.
 - **Caddyfile changes apply on deploy:** `host/deploy` runs `caddy reload` when the commit changed
   `caddy/Caddyfile` (no downtime; an invalid file is refused and the old config stays). By hand:
   `dc exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`.
@@ -113,7 +118,23 @@ been restored isn't proven.
    `dc restart queueworker` is safe; on start it re-sends wake-ups for every waiting event.
 5. Memory: `docker stats --no-stream`. The VM has 8 GB; the apps peaked at 1.6 GB in load tests, and Postgres uses the rest as cache.
 6. The VM itself: GCE restarts it after a crash, and everything comes back by itself at boot
-   (`journalctl -t classic-startup` shows the boot setup).
+   (`journalctl -t classic-startup` shows the boot setup, `journalctl -u classic` the start).
+
+## Downtime
+
+| Event | Downtime |
+|---|---|
+| Deploy | none (`host/roll`); Caddy ~1–2 s only if a deploy changes its mounts (rare) |
+| Caddyfile change | none (`caddy reload`) |
+| Google's host maintenance | none: the VM live-migrates (`onHostMaintenance=MIGRATE`) |
+| Reboot | 2–3 min. Security updates install daily (unattended-upgrades); when one needs a reboot, the VM reboots at 4am EST (09:00 UTC, `host/configure`). By hand: `sudo systemctl reboot` |
+| `postgresql.conf` change | ~5–10 s (`dc up -d --force-recreate postgres`) |
+
+After a reboot, check `dc ps` and `migrate/vm-smoke.sh <user>`. The VM is protected against
+deletion (`--deletion-protection`; turn it off first to delete it on purpose).
+
+`/mnt/classic/sampler/` keeps a CSV per month of CPU, memory, disk and per-container use, every
+minute, for 13 months (`host/sampler.sh`, `classic-sampler.service`).
 
 ## A staging copy
 

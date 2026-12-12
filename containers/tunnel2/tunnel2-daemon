@@ -29,12 +29,14 @@ EOF
 /usr/sbin/sshd
 
 su tunnel <<EOF
-# generate a new key
-ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
+# generate a new key. Replace any from a previous run: when the container restarts in place (e.g.
+# after a reboot) its files are still there, and ssh-keygen would stop to ask "Overwrite (y/n)?"
+rm -f ~/.ssh/id_ed25519 ~/.ssh/id_ed25519.pub
+ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519
 cp ~/.ssh/id_ed25519.pub ~/.ssh/authorized_keys
 
 # pre-approve the fingerprint
-ssh-keyscan -H localhost >> ~/.ssh/known_hosts
+ssh-keyscan -H localhost > ~/.ssh/known_hosts
 EOF
 
 # -tt because -t fails in local env:

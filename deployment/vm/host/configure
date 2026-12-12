@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# The VM's own settings, from this checkout: systemd units, CI's deploy access, automatic updates.
+# Run as root by host/startup.sh at every boot and by host/deploy on every deploy, so a change here
+# reaches the VM with the next deploy. Idempotent, and restarts nothing that serves traffic.
+set -euo pipefail
+cd "$(dirname "$0")/.." || exit 1
+meta() { curl -fsS -H Metadata-Flavor:Google "http://metadata.google.internal/computeMetadata/v1/instance/attributes/$1" 2>/dev/null || true; }
+
+# 1. Units
+cp host/*.service host/*.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --quiet classic-firewall.service classic.service classic-backup.timer classic-sampler.service
+systemctl start classic-backup.timer
+systemctl restart classic-sampler.service   # picks up a changed host/sampler.sh
+
+# 2. CI's deploy access. Instance metadata classic-deployer = CI's OS Login user (host/ci-access.sh
+#    sets it). It logs in through IAP with plain roles/compute.osLogin, so it has no root and no
+#    docker, except this one command:
+DEPLOYER=$(meta classic-deployer)
+if [[ $DEPLOYER =~ ^sa_[0-9]+$ ]]; then
+  echo "$DEPLOYER ALL=(root) NOPASSWD: /mnt/classic/vm/host/deploy --if-newer *" > /etc/sudoers.d/classic-deployer.tmp
+  chmod 440 /etc/sudoers.d/classic-deployer.tmp
+  visudo -cqf /etc/sudoers.d/classic-deployer.tmp && mv /etc/sudoers.d/classic-deployer.tmp /etc/sudoers.d/classic-deployer
+  # and over SSH it only runs that command: no port forwarding (which would reach Postgres and the
+  # servers' ports from inside the VM), no agent or X11 forwarding, tunnels or terminal.
+  conf=/etc/ssh/sshd_config.d/classic-deployer.conf
+  cat > "$conf.new" <<CONF
+Match User $DEPLOYER
+	AllowTcpForwarding no
+	AllowStreamLocalForwarding no
+	AllowAgentForwarding no
+	X11Forwarding no
+	PermitTunnel no
+	PermitTTY no
+	PermitUserRC no
+CONF
+  if ! cmp -s "$conf.new" "$conf"; then
+    [[ -e $conf ]] && cp "$conf" "$conf.old"
+    mv "$conf.new" "$conf"
+    if sshd -t; then systemctl reload ssh
+    else echo "sshd rejected $conf: put the previous one back" >&2
+      if [[ -e $conf.old ]]; then mv "$conf.old" "$conf"; else rm -f "$conf"; fi
+    fi
+  fi
+  rm -f "$conf.new" "$conf.old"
+fi
+
+# 3. Updates. unattended-upgrades installs Debian's security updates every day. When one needs a
+#    reboot (a new kernel, say), reboot at 09:00 UTC (4am EST, 5am EDT), the quietest hour: the site
+#    is down for 2-3 minutes. Every container comes back by itself (host/up is classic.service).
+cat > /etc/apt/apt.conf.d/52classic-reboot <<'APT'
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+Unattended-Upgrade::Automatic-Reboot-Time "09:00";
+APT

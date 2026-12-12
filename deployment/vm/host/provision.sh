@@ -66,6 +66,7 @@ g compute instances describe "$VM" --zone "$ZONE" >/dev/null 2>&1 ||
     --address "$IP_NAME" \
     --service-account "$SA@$PROJECT.iam.gserviceaccount.com" --scopes cloud-platform \
     --shielded-secure-boot --shielded-vtpm --shielded-integrity-monitoring \
+    --deletion-protection \
     --tags "$VM" \
     --metadata enable-oslogin=TRUE${STAGING:+,classic-staging=true} \
     --metadata-from-file startup-script="$(dirname "$0")/startup.sh"

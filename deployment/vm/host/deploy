@@ -2,24 +2,34 @@
 # Deploy a commit on the VM: check out its deployment/ files, run the images CI built for it,
 # restart what changed. CI runs this over IAP SSH: sudo /mnt/classic/vm/host/deploy <commit>
 # New database migrations run first, before any server is replaced.
-#   host/deploy <commit>             deploy it (also to go back to an older commit)
-#   host/deploy --if-newer <commit>  CI: skip it if a newer commit is already deployed
+#   host/deploy <commit>              deploy it (also to go back to an older commit)
+#   host/deploy --if-newer <commit>   CI: skip it if a newer commit is already deployed
+#   host/deploy --unmerged <commit>   by hand, in an emergency: a commit that isn't on main
+# Only commits on main deploy otherwise: CI's deploy access (sudo for `--if-newer <commit>` only)
+# then can't put an unreviewed branch on the VM.
 set -euo pipefail
-if_newer=; [[ ${1:-} == --if-newer ]] && { if_newer=1; shift; }
-COMMIT=${1:?usage: $0 [--if-newer] <git commit>}
+usage="usage: $0 [--if-newer | --unmerged] <git commit>"
+if_newer=; unmerged=
+case ${1:-} in --if-newer) if_newer=1; shift ;; --unmerged) unmerged=1; shift ;; esac
+[[ $# -eq 1 ]] || { echo "$usage" >&2; exit 2; }
+COMMIT=$1
 [[ $COMMIT =~ ^[0-9a-f]{7,40}$ ]] || { echo "not a commit hash: $COMMIT" >&2; exit 2; }
 # One deploy at a time (CI can start two in a row); the next one waits for this one.
 exec 9> /mnt/classic/deploy.lock
 flock 9
 cd /mnt/classic/repo
 git fetch --quiet origin
+git cat-file -e "$COMMIT^{commit}" 2>/dev/null || { echo "unknown commit: $COMMIT" >&2; exit 2; }
+if [[ -z $unmerged ]] && ! git merge-base --is-ancestor "$COMMIT" origin/main; then
+  echo "${COMMIT:0:12} isn't on main: not deploying (by hand, in an emergency: --unmerged)" >&2; exit 2
+fi
 if [[ -n $if_newer ]] && git merge-base --is-ancestor "$COMMIT" HEAD; then
   echo "already at $(git rev-parse --short=12 HEAD), which includes ${COMMIT:0:12}: nothing to do"; exit 0
 fi
 caddyfile_before=$(git rev-parse --verify --quiet HEAD:deployment/vm/caddy/Caddyfile || true)
 git checkout --quiet --detach "$COMMIT"
 cd /mnt/classic/vm
-cp host/*.service host/*.timer /etc/systemd/system/ && systemctl daemon-reload
+host/configure                # the VM's own settings (units, SSH, sudo, updates), as of this commit
 previous=$(sed -n 's/^VERSION=//p' images.env)
 sed -i "s/^VERSION=.*/VERSION=${COMMIT:0:12}/" images.env
 C="docker compose -p classic --env-file images.env"
