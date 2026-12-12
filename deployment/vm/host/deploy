@@ -2,10 +2,20 @@
 # Deploy a commit on the VM: check out its deployment/ files, run the images CI built for it,
 # restart what changed. CI runs this over IAP SSH: sudo /mnt/classic/vm/host/deploy <commit>
 # New database migrations run first, before any server is replaced.
+#   host/deploy <commit>             deploy it (also to go back to an older commit)
+#   host/deploy --if-newer <commit>  CI: skip it if a newer commit is already deployed
 set -euo pipefail
-COMMIT=${1:?usage: $0 <git commit>}
+if_newer=; [[ ${1:-} == --if-newer ]] && { if_newer=1; shift; }
+COMMIT=${1:?usage: $0 [--if-newer] <git commit>}
+[[ $COMMIT =~ ^[0-9a-f]{7,40}$ ]] || { echo "not a commit hash: $COMMIT" >&2; exit 2; }
+# One deploy at a time (CI can start two in a row); the next one waits for this one.
+exec 9> /mnt/classic/deploy.lock
+flock 9
 cd /mnt/classic/repo
 git fetch --quiet origin
+if [[ -n $if_newer ]] && git merge-base --is-ancestor "$COMMIT" HEAD; then
+  echo "already at $(git rev-parse --short=12 HEAD), which includes ${COMMIT:0:12}: nothing to do"; exit 0
+fi
 caddyfile_before=$(git rev-parse --verify --quiet HEAD:deployment/vm/caddy/Caddyfile || true)
 git checkout --quiet --detach "$COMMIT"
 cd /mnt/classic/vm

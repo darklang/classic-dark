@@ -81,10 +81,22 @@ EOF
   grep -q '^COMPOSE_FILE=' images.env || echo 'COMPOSE_FILE=compose.yml:compose.staging.yml' >> images.env
 fi
 
-# 5. Units (from the checkout), then start everything.
+# 5. CI deploys (instance metadata classic-deployer = CI's OS Login user, set by provision.sh):
+#    it may run host/deploy as root and nothing else. It logs in through IAP with plain
+#    roles/compute.osLogin, so without this rule it has no root and no docker.
+DEPLOYER=$(meta classic-deployer)
+if [[ $DEPLOYER =~ ^sa_[0-9]+$ ]]; then
+  echo "$DEPLOYER ALL=(root) NOPASSWD: /mnt/classic/vm/host/deploy --if-newer *" > /etc/sudoers.d/classic-deployer.tmp
+  chmod 440 /etc/sudoers.d/classic-deployer.tmp
+  visudo -cf /etc/sudoers.d/classic-deployer.tmp && mv /etc/sudoers.d/classic-deployer.tmp /etc/sudoers.d/classic-deployer
+fi
+
+# 6. Units (from the checkout), then start everything.
 cp host/*.service host/*.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable classic-firewall.service classic.service classic-backup.timer
-# restart, not just start: re-running this script (to pick up changed secrets) must reach the apps
-systemctl restart classic-firewall.service classic.service
 systemctl start classic-backup.timer
+# restart, not just start: re-running this script (to pick up changed secrets) must reach the apps.
+# On a new VM this fails until the first host/deploy sets VERSION; host/deploy starts them then.
+systemctl restart classic-firewall.service
+systemctl restart classic.service || echo "classic.service didn't start (normal on a new VM before the first host/deploy)"
