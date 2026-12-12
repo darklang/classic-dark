@@ -41,7 +41,7 @@ services:
     restart: unless-stopped
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:
-      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy:/etc/caddy:ro       # the folder, not the file: host/deploy reloads Caddy when the Caddyfile changes
       - ./state:/srv/state:ro      # maintenance switch (scripts/maintenance)
       - caddy-data:/data
       - caddy-config:/config
@@ -160,6 +160,7 @@ services:
     command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
     volumes:
       - pgdata:/var/lib/postgresql/data
+      # A single-file mount: after changing postgresql.conf, `dc up -d --force-recreate postgres` (restarts the database).
       - ./postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
     networks: [backend]
     healthcheck:
