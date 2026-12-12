@@ -6,7 +6,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 USERNAME=${1:?usage: $0 <username>}
-C=(${COMPOSE:-docker compose -p classic --env-file images.env})   # COMPOSE: for a local test
+read -ra C <<< "${COMPOSE:-docker compose -p classic --env-file images.env}"   # COMPOSE: for a local test
 pass=0; fail=0
 check() { local name=$1; shift
   if out=$("$@" 2>&1); then echo "PASS  $name"; pass=$((pass+1)); else echo "FAIL  $name"; echo "      ${out:0:300}"; fail=$((fail+1)); fi; }

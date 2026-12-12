@@ -14,6 +14,7 @@ if [[ ! -e state/no-edge ]]; then
   echo "refusing: this doesn't look like a staging VM (state/no-edge is missing)" >&2; exit 1
 fi
 C=(docker compose -p classic --env-file images.env)
+# shellcheck disable=SC2016  # expands inside the container
 q() { "${C[@]}" exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -qtA' ; }
 
 echo "== 1. ending replication (timed)"
