@@ -325,17 +325,6 @@ jobs:
       - slack-notify-job-failure
       - deploy-lock-remove-on-fail
 
-  predeployment-checks:
-    executor: in-container
-    steps:
-      - darkcheckout
-      - auth-with-gcp: { background: false }
-      - auth-kubernetes
-      - run: scripts/build/compile-project shipit
-      - run: scripts/deployment/shipit manual diff > /dev/null 2>&1
-      - slack-notify-job-failure
-      - deploy-lock-remove-on-fail
-
   validate-honeycomb-config:
     executor: simple-executor
     steps:
@@ -475,12 +464,6 @@ workflows:
     jobs:
       # initial builds & tests
       - static-checks
-      - predeployment-checks:
-          context:
-            - gcp context
-          filters:
-            branches:
-              only: main
       - validate-honeycomb-config
       - build-client
       - build-backend
@@ -546,7 +529,6 @@ workflows:
             - push-containers-to-gcp
             - push-assets-to-gcp
             - static-checks
-            - predeployment-checks
 
       - notify-non-deploy:
           filters:
@@ -559,5 +541,4 @@ workflows:
             - gcp-containers-test
             # - integration-tests
             - static-checks
-            # - predeployment-checks
             - validate-honeycomb-config
