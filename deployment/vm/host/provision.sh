@@ -36,7 +36,11 @@ done
   lc=$(mktemp); echo '{"rule":[{"action":{"type":"Delete"},"condition":{"age":30}}]}' > "$lc"
   gcloud storage buckets update "gs://$BACKUP_BUCKET" --lifecycle-file="$lc"; rm -f "$lc"
 }
-gcloud storage buckets add-iam-policy-binding "gs://$BACKUP_BUCKET" --member "serviceAccount:$SA@$PROJECT.iam.gserviceaccount.com" --role roles/storage.objectAdmin >/dev/null
+# The VM may add backups and read them (to restore), not delete or overwrite them: someone who took
+# over the VM couldn't wipe the backups too. Only the 30-day lifecycle rule deletes them.
+for role in roles/storage.objectCreator roles/storage.objectViewer; do
+  gcloud storage buckets add-iam-policy-binding "gs://$BACKUP_BUCKET" --member "serviceAccount:$SA@$PROJECT.iam.gserviceaccount.com" --role "$role" >/dev/null
+done
 }
 
 # Secrets (Secret Manager), named after the VM so staging can't read production's. The VM
