@@ -34,10 +34,12 @@ plain restart failed about 4%.
 - **By hand / roll back:** `gcloud compute ssh classic --zone us-west1-a --tunnel-through-iap -- sudo /mnt/classic/vm/host/deploy <commit>`.
   Any commit of main CI has built works, including older ones (without `--if-newer`). A rollback
   stays until the next merge to main deploys again; hold merges meanwhile.
-- **Caddyfile changes are not picked up by deploys.** Caddy keeps the file it started with
-  (a single-file bind mount keeps the old file after `git checkout`). After deploying a commit
-  that changes `caddy/Caddyfile`, run `dc restart caddy` at a quiet moment: connections are
-  refused for a second or two while it restarts (certificates are kept in its volume).
+- **Caddyfile changes apply on deploy:** `host/deploy` runs `caddy reload` when the commit changed
+  `caddy/Caddyfile` (no downtime; an invalid file is refused and the old config stays). By hand:
+  `dc exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`.
+- **`postgresql.conf` changes don't apply on deploy** (a single-file mount, kept so a deploy never
+  restarts the database). After deploying one: `dc up -d --force-recreate postgres` at a quiet
+  moment; the servers reconnect within seconds.
 - **Database migrations run at the start of each deploy** (`host/deploy`, skipped in standby),
   before any server is replaced, so they must work with the version still running. If they
   fail, the deploy stops on the previous version. By hand: `dc exec exechost ./app/ExecHost

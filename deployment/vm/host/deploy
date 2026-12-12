@@ -16,6 +16,7 @@ git fetch --quiet origin
 if [[ -n $if_newer ]] && git merge-base --is-ancestor "$COMMIT" HEAD; then
   echo "already at $(git rev-parse --short=12 HEAD), which includes ${COMMIT:0:12}: nothing to do"; exit 0
 fi
+caddyfile_before=$(git rev-parse --verify --quiet HEAD:deployment/vm/caddy/Caddyfile || true)
 git checkout --quiet --detach "$COMMIT"
 cd /mnt/classic/vm
 cp host/*.service host/*.timer /etc/systemd/system/ && systemctl daemon-reload
@@ -43,6 +44,11 @@ if [[ ! -e state/standby && ! -e state/no-edge ]]; then
 fi
 host/up                     # the rest (queueworker, cronchecker, ...); in standby only caddy/postgres/domaincheck
 host/firewall.sh
+# Caddy reads its config once; reload it (no downtime) if this commit changed the Caddyfile.
+if [[ "$(git -C /mnt/classic/repo rev-parse HEAD:deployment/vm/caddy/Caddyfile)" != "$caddyfile_before" ]] \
+   && [[ -n "$($C ps -q caddy)" ]]; then
+  $C exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+fi
 # Wait for the servers to report healthy (they take ~20 s)
 for _ in $(seq 1 60); do
   unhealthy=$($C ps --format '{{.Service}} {{.Health}}' | awk '$2 != "" && $2 != "healthy"' || true)
