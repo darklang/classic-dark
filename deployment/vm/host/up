@@ -19,6 +19,25 @@ if ! grep -q '^VERSION=.' images.env; then
   if [[ -e state/standby ]]; then export VERSION=none-yet
   else echo "images.env has no VERSION: run host/deploy <commit> first" >&2; exit 1; fi
 fi
+# tunnel2 has fixed addresses (compose.yml; host/firewall.sh relies on them). At boot Docker restarts
+# every container at once, and another container on the same network can take one of those
+# addresses first; tunnel2 then can't start ("Address already in use") and user code has no
+# internet. Move any such container to a free address at the top of the /24 (a live reconnect, no
+# restart). The address must be given: Docker would hand the lowest free one, the same, back.
+pinned=(tunnel=172.30.1.2 egress-tunnel=172.30.2.2)
+for p in "${pinned[@]}"; do
+  net=classic_${p%%=*}; ip=${p#*=}
+  docker network inspect "$net" >/dev/null 2>&1 || continue
+  members=$(docker network inspect "$net" --format '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{println}}{{end}}')
+  holder=$(awk -v ip="$ip/" 'index($2, ip) == 1 && $1 !~ /tunnel2/ {print $1}' <<< "$members")
+  [[ -n $holder ]] || continue
+  for n in $(seq 250 -1 100); do
+    free=${ip%.*}.$n
+    grep -qF " $free/" <<< "$members" || break
+  done
+  echo "$holder holds tunnel2's $ip on $net: moving it to $free"
+  docker network disconnect "$net" "$holder" && docker network connect --ip "$free" "$net" "$holder"
+done
 edge=(caddy domaincheck)
 if [[ -e state/no-edge ]]; then "${C[@]}" stop "${edge[@]}"; edge=(); fi
 if [[ -e state/standby ]]; then

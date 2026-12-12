@@ -66,9 +66,10 @@ g compute instances describe "$VM" --zone "$ZONE" >/dev/null 2>&1 ||
     --address "$IP_NAME" \
     --service-account "$SA@$PROJECT.iam.gserviceaccount.com" --scopes cloud-platform \
     --shielded-secure-boot --shielded-vtpm --shielded-integrity-monitoring \
+    --deletion-protection \
     --tags "$VM" \
     --metadata enable-oslogin=TRUE${STAGING:+,classic-staging=true} \
-    --metadata-from-file startup-script="$(dirname "$0")/startup.sh"
+    --metadata-from-file startup-script="$(dirname "$0")/boot.sh"
 
 # Firewall, per VM (tagged with its name): 80/443 from anywhere (not staging); SSH via IAP only;
 # everything else denied. The deny matters: the project's default-allow-ssh/-rdp rules open 22 and

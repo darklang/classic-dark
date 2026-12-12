@@ -1,0 +1,11 @@
+[Unit]
+Description=Dark Classic resource sampler (CPU, memory, disk, per container) to /mnt/classic/sampler
+After=docker.service
+
+[Service]
+ExecStart=/mnt/classic/vm/host/sampler.sh
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

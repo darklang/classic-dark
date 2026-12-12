@@ -49,21 +49,23 @@
 	}
 }
 
-(hsts) {
+(security_headers) {
 	header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+	# Browsers use the Content-Type as sent, and don't guess one (e.g. run a response as a script)
+	header X-Content-Type-Options nosniff
 }
 
 # ------------------------------------------------------------------ darklang.com (editor)
 www.darklang.com {
 	import maintenance
-	import hsts
+	import security_headers
 	import wildcard_dns
 	redir https://darklang.com{uri} 301
 }
 
 darklang.com {
 	import maintenance
-	import hsts
+	import security_headers
 	import wildcard_dns
 	request_body {
 		max_size 100MB
