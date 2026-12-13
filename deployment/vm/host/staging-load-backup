@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016  # $POSTGRES_* in single quotes expand inside the postgres container
+# Staging only: replace this VM's database with production's latest nightly backup, then make
+# sure none of it can run: every cron is disabled (the way the editor deletes a handler) and the
+# queue is emptied, except on the test canvas named by TEST_CANVAS (optional). The VM stays in
+# standby; leave it with `scripts/standby off` once you've checked.
+#
+#   host/staging-load-backup [backup-object]    default: the newest in gs://dark-classic-db-backups
+#
+# Takes a few hours (a single stream of the whole dump). Run it detached:
+#   systemd-run --unit staging-load --collect host/staging-load-backup
+#   journalctl -u staging-load -f
+set -euo pipefail
+cd "$(dirname "$0")/.." || exit 1
+meta() { curl -fsS -H Metadata-Flavor:Google "http://metadata.google.internal/computeMetadata/v1/instance/$1"; }
+[[ $(meta attributes/classic-staging 2>/dev/null) == true ]] || { echo "not a staging VM (metadata classic-staging): refusing" >&2; exit 1; }
+BUCKET=gs://dark-classic-db-backups
+TEST_CANVAS=${TEST_CANVAS:-}
+[[ $TEST_CANVAS =~ ^[a-z0-9_-]*$ ]] || { echo "bad TEST_CANVAS" >&2; exit 1; }
+C=(docker compose -p classic --env-file images.env)
+q() { "${C[@]}" exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -qtA'; }
+
+obj=${1:-$(gcloud storage ls "$BUCKET/dark-classic-*.dump" | sort | tail -1)}
+[[ $obj == "$BUCKET"/* ]] || { echo "no backup found in $BUCKET" >&2; exit 1; }
+echo "$(date -u +%T) backup: $obj"
+
+scripts/standby on >/dev/null            # only Postgres (and domaincheck) run from here on
+echo "$(date -u +%T) recreating the database"
+"${C[@]}" exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d template1 -v ON_ERROR_STOP=1 -qc "DROP DATABASE \"$POSTGRES_DB\" WITH (FORCE)" -c "CREATE DATABASE \"$POSTGRES_DB\""'
+echo "$(date -u +%T) restoring"
+errs=/mnt/classic/staging-load-backup.errors
+set +e
+gcloud storage cat "$obj" \
+  | "${C[@]}" exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-acl' > "$errs" 2>&1
+st=("${PIPESTATUS[@]}"); set -e
+[[ ${st[0]} == 0 ]] || { echo "the download broke off (gcloud exit ${st[0]}): run it again" >&2; exit 1; }
+# --no-owner/--no-acl leave only harmless notes; anything else is a real error
+real=$(grep -i error "$errs" | grep -v -i -E "role .* does not exist|must be owner of" || true)
+[[ -z $real ]] || { echo "restore errors (full list in $errs):"; head -5 <<<"$real"; exit 1; }
+
+echo "$(date -u +%T) disabling crons and emptying the queue"
+q <<SQL
+BEGIN;
+UPDATE toplevel_oplists t SET module = NULL, modifier = NULL, deleted = true
+  FROM canvases c WHERE c.id = t.canvas_id AND t.module = 'CRON' AND c.name <> '${TEST_CANVAS}';
+DELETE FROM events_v2 e USING canvases c WHERE c.id = e.canvas_id AND c.name <> '${TEST_CANVAS}';
+COMMIT;
+SQL
+left=$(q <<SQL
+SELECT (SELECT count(*) FROM toplevel_oplists t JOIN canvases c ON c.id = t.canvas_id WHERE t.module = 'CRON' AND c.name <> '${TEST_CANVAS}')
+     + (SELECT count(*) FROM events_v2 e JOIN canvases c ON c.id = e.canvas_id WHERE c.name <> '${TEST_CANVAS}');
+SQL
+)
+[[ $left == 0 ]] || { echo "crons or queued events remain ($left): staging must stay in standby" >&2; exit 1; }
+echo "$(date -u +%T) done: $(q <<<"SELECT pg_size_pretty(pg_database_size(current_database()));"), no crons or queued events left${TEST_CANVAS:+ outside $TEST_CANVAS}. Still in standby."

@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Delete a staging VM and everything provision.sh made for it: the VM, its data disk, IP, secrets,
+# service account (which ends its read access to production's backups) and firewall rules.
+# Refuses anything that isn't a staging VM. Production's resources are named differently and
+# its VM has deletion protection anyway. Bring staging back with:
+#   VM=classic-staging STAGING=1 host/provision.sh, then host/staging-load-backup on it.
+set -euo pipefail
+PROJECT=balmy-ground-195100
+REGION=us-west1
+ZONE=us-west1-a
+VM=${VM:-classic-staging}
+[[ $VM == *staging* && $VM != classic ]] || { echo "only staging VMs (name contains 'staging'): refusing $VM" >&2; exit 1; }
+g() { gcloud --project "$PROJECT" "$@"; }
+if g compute instances describe "$VM" --zone "$ZONE" >/dev/null 2>&1; then
+  [[ $(g compute instances describe "$VM" --zone "$ZONE" --format='value(metadata.items.classic-staging)') == true ]] \
+    || { echo "$VM lacks metadata classic-staging=true: refusing" >&2; exit 1; }
+fi
+SA="$VM-vm@$PROJECT.iam.gserviceaccount.com"
+echo "Will delete: VM $VM, disk $VM-data, IP $VM-ip, secrets $VM-*, service account $SA,"
+echo "firewall rules $VM-ssh-iap and $VM-deny-rest (whichever exist)."
+read -r -p "Type the VM name to confirm: " ok; [[ $ok == "$VM" ]] || { echo "not confirmed"; exit 1; }
+
+if g compute instances describe "$VM" --zone "$ZONE" >/dev/null 2>&1; then
+  g compute instances update "$VM" --zone "$ZONE" --no-deletion-protection
+  g compute instances delete "$VM" --zone "$ZONE" --quiet
+fi
+g compute disks describe "$VM-data" --zone "$ZONE" >/dev/null 2>&1 && g compute disks delete "$VM-data" --zone "$ZONE" --quiet
+g compute addresses describe "$VM-ip" --region "$REGION" >/dev/null 2>&1 && g compute addresses delete "$VM-ip" --region "$REGION" --quiet
+for r in "$VM-ssh-iap" "$VM-deny-rest" "$VM-web"; do
+  g compute firewall-rules describe "$r" >/dev/null 2>&1 && g compute firewall-rules delete "$r" --quiet
+done
+for s in $(g secrets list --filter="name~^projects/.*/secrets/$VM-" --format='value(name)'); do g secrets delete "$s" --quiet; done
+gcloud storage buckets remove-iam-policy-binding gs://dark-classic-db-backups --member "serviceAccount:$SA" \
+  --role roles/storage.objectViewer >/dev/null 2>&1 || true
+g iam service-accounts describe "$SA" >/dev/null 2>&1 && g iam service-accounts delete "$SA" --quiet
+echo "staging $VM deleted"

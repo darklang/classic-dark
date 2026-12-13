@@ -100,8 +100,8 @@ snapshot, stop the VM, detach `classic-data`, attach the new disk with device na
 service account; it reuses the existing `classic-data` disk if it's still there (it's never
 auto-deleted), else create `classic-data` from the latest snapshot first.
 
-Test a restore now and then (into a scratch database, or a staging VM): a backup that's never
-been restored isn't proven.
+Test a restore now and then: a backup that's never been restored isn't proven. The easy way is
+a staging VM: `host/staging-load-backup` loads the latest backup into it (below).
 
 ## Keeping the database small
 
@@ -114,11 +114,13 @@ data belonged to accounts that are no longer kept. Two tools keep it small:
   `--canvas <name>` limits it to one canvas. Runs nightly at 05:00 UTC (`classic-gc.timer`, before
   the backup) once `state/gc` exists: `touch state/gc` turns it on, `rm state/gc` off.
 - **`data/accounts`**: archives an inactive account (and everything it owns, except traces) to
-  `/mnt/classic/archive/<user>.sql.gz`, verifies the file loads with identical row counts, and
-  only then deletes it from production. `data/accounts restore <file>` brings it back in one
-  transaction. `data/accounts batch <N> [--delete]` does the least recently used N. Archives hold
-  password hashes, emails and customers' secrets: they belong in a private bucket with the same
-  rules as the backups. The same file is what someone self-hosting loads (`psql -1 -f`).
+  `/mnt/classic/archive/<user>.sql.gz`, verifies the file loads with identical row counts, uploads
+  it to `gs://dark-classic-account-archives` and reads it back, and only then deletes the account
+  from production. `data/accounts restore <user>` brings it back in one transaction (from the
+  bucket if the file isn't on the VM). `data/accounts batch <N> [--delete]` does the least recently
+  used N. The bucket is private and kept indefinitely; the VM can add and read files, not delete
+  them (archives hold password hashes, emails and customers' secrets). The same file is what
+  someone self-hosting loads (`psql -1 -f`).
 
 ## Alerts
 
@@ -166,8 +168,19 @@ deliberately closed off, because it holds a copy of real data:
 - no web access (SSH through IAP only; open 80/443 to your own IP with a firewall rule if needed);
 - no Caddy, so it never requests production's certificates;
 - no snapshots or backups, so there are fewer copies to delete;
-- standby (only Postgres) until `scripts/standby off`. Before that, give it its own secrets
-  without Pub/Sub, bucket, Rollbar or Honeycomb credentials, and remove customers' crons and
-  queued events from its database, so nothing runs twice.
+- standby (only Postgres) until `scripts/standby off`. Its own secrets have no Pub/Sub, bucket,
+  Rollbar or Honeycomb credentials (queue and trace storage go to emulators), so nothing reaches
+  production's services.
 
-Delete it afterwards: the VM, its disk, IP, secrets, service account and firewall rules.
+Bring one up:
+1. `VM=classic-staging STAGING=1 host/provision.sh` (secrets from local files the first time; see
+   the script). It sets itself up at first boot and stays in standby.
+2. On it: `systemd-run --unit staging-load --collect host/staging-load-backup` (a few hours).
+   It loads production's latest nightly backup, then disables every cron and empties the queue,
+   so customers' crons and queued events never run twice. `TEST_CANVAS=<name>` exempts one
+   canvas of our own.
+3. `scripts/standby off` once you've looked.
+
+Delete it with `host/teardown-staging`: the VM, its disk, IP, secrets, service account (and with
+it, its read access to the backups) and firewall rules. It refuses anything not named and marked
+as staging.
