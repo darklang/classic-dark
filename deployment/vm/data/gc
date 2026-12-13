@@ -56,25 +56,33 @@ BEGIN
       --   builds it (`:var` segments match anything; literal % and _ escaped);
       --   the 404 list: one request per path from the last 7 days;
       --   each function's newest 10 calls.
+      -- One indexed pass: the newest 10 per request path. Every handler's newest 10 are among
+      -- them (any request in a handler's top 10 is in its own path's top 10), and so is each
+      -- path's latest request, which the 404 list uses. Then match candidates to handlers.
       INSERT INTO gc_keep
-        SELECT e.trace_id FROM toplevel_oplists h
-        CROSS JOIN LATERAL (
-          SELECT s.trace_id FROM stored_events_v2 s
-          WHERE s.canvas_id = c.id AND s.module = h.module AND s.modifier = h.modifier
-            AND s.path LIKE (
-              CASE WHEN lower(h.module) = 'http' THEN
-                '/' || array_to_string(ARRAY(
-                  SELECT CASE WHEN seg LIKE ':%' THEN '%' ELSE seg END
-                  FROM unnest(string_to_array(replace(replace(h.name, '%', '\%'), '_', '\_'), '/'))
-                       WITH ORDINALITY AS u(seg, i)
-                  WHERE seg <> '' ORDER BY i), '/')
-              ELSE replace(replace(h.name, '%', '\%'), '_', '\_') END)
-          ORDER BY s.timestamp DESC LIMIT 10) e
-        WHERE h.canvas_id = c.id AND h.module IS NOT NULL AND h.deleted IS NOT TRUE
-        UNION
+        WITH cand AS (
+          SELECT trace_id, module, path, modifier, timestamp, rn FROM (
+            SELECT trace_id, module, path, modifier, timestamp,
+                   row_number() OVER (PARTITION BY module, path, modifier ORDER BY timestamp DESC) rn
+            FROM stored_events_v2 WHERE canvas_id = c.id) r
+          WHERE rn <= 10),
+        h AS (
+          SELECT tlid, module, modifier,
+            CASE WHEN lower(module) = 'http' THEN
+              '/' || array_to_string(ARRAY(
+                SELECT CASE WHEN seg LIKE ':%' THEN '%' ELSE seg END
+                FROM unnest(string_to_array(replace(replace(name, '%', '\%'), '_', '\_'), '/'))
+                     WITH ORDINALITY AS u(seg, i)
+                WHERE seg <> '' ORDER BY i), '/')
+            ELSE replace(replace(name, '%', '\%'), '_', '\_') END AS pattern
+          FROM toplevel_oplists
+          WHERE canvas_id = c.id AND module IS NOT NULL AND name IS NOT NULL AND deleted IS NOT TRUE)
         SELECT trace_id FROM (
-          SELECT trace_id, row_number() OVER (PARTITION BY module, path, modifier ORDER BY timestamp DESC) rn
-          FROM stored_events_v2 WHERE canvas_id = c.id AND timestamp > now() - interval '7 days') r WHERE rn = 1
+          SELECT cand.trace_id, row_number() OVER (PARTITION BY h.tlid ORDER BY cand.timestamp DESC) hn
+          FROM h JOIN cand ON cand.module = h.module AND cand.modifier = h.modifier AND cand.path LIKE h.pattern) m
+        WHERE hn <= 10
+        UNION
+        SELECT trace_id FROM cand WHERE rn = 1 AND timestamp > now() - interval '7 days'
         UNION
         SELECT trace_id FROM (
           SELECT trace_id, row_number() OVER (PARTITION BY tlid ORDER BY ts DESC) rn
@@ -97,12 +105,12 @@ BEGIN
       lo := 0;
       WHILE lo < doomed AND clock_timestamp() <= deadline LOOP
         DELETE FROM function_results_v3 WHERE canvas_id = c.id
-          AND trace_id IN (SELECT trace_id FROM gc_doomed WHERE n > lo AND n <= lo + batch);
+          AND trace_id IN (SELECT d.trace_id FROM gc_doomed d WHERE d.n > lo AND d.n <= lo + batch);
         GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
         DELETE FROM function_arguments WHERE canvas_id = c.id
-          AND trace_id IN (SELECT trace_id FROM gc_doomed WHERE n > lo AND n <= lo + batch);
+          AND trace_id IN (SELECT d.trace_id FROM gc_doomed d WHERE d.n > lo AND d.n <= lo + batch);
         DELETE FROM stored_events_v2 WHERE canvas_id = c.id
-          AND trace_id IN (SELECT trace_id FROM gc_doomed WHERE n > lo AND n <= lo + batch);
+          AND trace_id IN (SELECT d.trace_id FROM gc_doomed d WHERE d.n > lo AND d.n <= lo + batch);
         COMMIT;
         lo := lo + batch;
         PERFORM pg_sleep(0.2);
