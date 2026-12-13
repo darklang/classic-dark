@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Delete a staging VM and everything provision.sh made for it: the VM, its data disk, IP, secrets,
-# service account (which ends its read access to production's backups) and firewall rules.
+# Delete a staging VM and what provision.sh made for it: the VM, its data disk, IP, service account
+# (which ends its read access to production's backups and its secrets) and firewall rules.
+# Its secrets ($VM-*) stay in Secret Manager, so provision.sh can bring it back without the
+# local files; KEEP_SECRETS=0 deletes them too.
 # Refuses anything that isn't a staging VM. Production's resources are named differently and
 # its VM has deletion protection anyway. Bring staging back with:
 #   VM=classic-staging STAGING=1 host/provision.sh, then host/staging-load-backup on it.
@@ -16,7 +18,7 @@ if g compute instances describe "$VM" --zone "$ZONE" >/dev/null 2>&1; then
     || { echo "$VM lacks metadata classic-staging=true: refusing" >&2; exit 1; }
 fi
 SA="$VM-vm@$PROJECT.iam.gserviceaccount.com"
-echo "Will delete: VM $VM, disk $VM-data, IP $VM-ip, secrets $VM-*, service account $SA,"
+echo "Will delete: VM $VM, disk $VM-data, IP $VM-ip, service account $SA, $([[ ${KEEP_SECRETS:-1} == 0 ]] && echo "secrets $VM-*,")"
 echo "firewall rules $VM-ssh-iap and $VM-deny-rest (whichever exist)."
 read -r -p "Type the VM name to confirm: " ok; [[ $ok == "$VM" ]] || { echo "not confirmed"; exit 1; }
 
@@ -29,7 +31,9 @@ g compute addresses describe "$VM-ip" --region "$REGION" >/dev/null 2>&1 && g co
 for r in "$VM-ssh-iap" "$VM-deny-rest" "$VM-web"; do
   g compute firewall-rules describe "$r" >/dev/null 2>&1 && g compute firewall-rules delete "$r" --quiet
 done
-for s in $(g secrets list --filter="name~^projects/.*/secrets/$VM-" --format='value(name)'); do g secrets delete "$s" --quiet; done
+if [[ ${KEEP_SECRETS:-1} == 0 ]]; then
+  for s in $(g secrets list --filter="name~^projects/.*/secrets/$VM-" --format='value(name)'); do g secrets delete "$s" --quiet; done
+fi
 gcloud storage buckets remove-iam-policy-binding gs://dark-classic-db-backups --member "serviceAccount:$SA" \
   --role roles/storage.objectViewer >/dev/null 2>&1 || true
 g iam service-accounts describe "$SA" >/dev/null 2>&1 && g iam service-accounts delete "$SA" --quiet

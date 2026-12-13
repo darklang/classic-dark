@@ -181,6 +181,7 @@ Bring one up:
    canvas of our own.
 3. `scripts/standby off` once you've looked.
 
-Delete it with `host/teardown-staging`: the VM, its disk, IP, secrets, service account (and with
-it, its read access to the backups) and firewall rules. It refuses anything not named and marked
-as staging.
+Delete it with `host/teardown-staging`: the VM, its disk, IP, service account (and with it, its
+read access to the backups and its secrets) and firewall rules. Its secrets stay in Secret Manager
+so the next `provision.sh` needs no local files. It refuses anything not named and marked as
+staging.
