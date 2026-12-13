@@ -1,0 +1,229 @@
+#!/usr/bin/env bash
+# Archive inactive accounts out of the database, and bring them back on request.
+#
+#   data/accounts archive <username>   write archive/<username>.sql.gz + .json (row counts, sha256)
+#   data/accounts verify  <username>   load the archive into a scratch database (in a transaction
+#                                      that's rolled back) and compare its row counts with the .json
+#   data/accounts delete  <username>   remove the account from production. Refuses unless: it and all
+#                                      its canvases are inactive (keep_active false), it has no custom
+#                                      domain, its archive verified, and production still has exactly
+#                                      the rows the archive has (nothing changed since).
+#   data/accounts restore <file.sql.gz> load an archive back, in one transaction. Refuses if the
+#                                      username, a canvas name or a domain is taken.
+#   data/accounts batch <N> [--delete]  archive + verify (+ delete) the N least recently used
+#                                      inactive accounts that have no archive yet.
+#
+# An archive holds the account and everything it owns: canvases, code (toplevel_oplists), datastores
+# (user_data), secrets, custom domains, static asset deploys, scheduling rules, op counters, queued
+# events, packages, tunnel hosts, access, and each cron's latest run. Not traces (debugging data)
+# or sessions. It's plain SQL (COPY blocks): `psql -1 -f` loads it into any Dark Classic database
+# with this schema, which is also how someone self-hosting gets their canvases.
+#
+# Archives hold password hashes, emails and customers' secrets: keep them where the backups are
+# (private bucket; the VM can add files, not delete them). Upload: data/accounts-upload (TODO).
+set -euo pipefail
+trap 'echo "data/accounts: failed at line $LINENO" >&2' ERR
+cd "$(dirname "$0")/.." || exit 1
+DIR=/mnt/classic/archive
+mkdir -p "$DIR"; chmod 700 "$DIR"
+C=(docker compose -p classic --env-file images.env)
+psql_db() { "${C[@]}" exec -T postgres sh -c 'db=$1; shift; psql -U "$POSTGRES_USER" -d "$db" -v ON_ERROR_STOP=1 -qtA "$@"' sh "$@"; }
+main_db() { "${C[@]}" exec -T postgres sh -c 'echo "$POSTGRES_DB"'; }
+DB=$(main_db)
+SCRATCH=archive_verify
+
+# table | rows belonging to account :a (canvas ids are in temp table ac)
+TABLES=(
+  "accounts|id = :'a'"
+  "access|access_account = :'a' OR organization_account = :'a'"
+  "registered_tunnelhosts|user_id = :'a'"
+  "packages_v0|user_id = :'a' OR author_id = :'a'"
+  "canvases|account_id = :'a'"
+  "toplevel_oplists|canvas_id IN (SELECT id FROM ac)"
+  "user_data|account_id = :'a' OR canvas_id IN (SELECT id FROM ac)"
+  "secrets|canvas_id IN (SELECT id FROM ac)"
+  "static_asset_deploys|canvas_id IN (SELECT id FROM ac)"
+  "scheduling_rules|canvas_id IN (SELECT id FROM ac)"
+  "op_ctrs|canvas_id IN (SELECT id FROM ac)"
+  "events_v2|canvas_id IN (SELECT id FROM ac)"
+  "custom_domains|canvas IN (SELECT name FROM ac)"
+)
+# cron_records: only each cron's latest run (CronChecker reads that to schedule the next)
+CRON_SELECT="SELECT DISTINCT ON (canvas_id, tlid) * FROM cron_records WHERE canvas_id IN (SELECT id FROM ac) ORDER BY canvas_id, tlid, id DESC"
+
+valid_user() { [[ $1 =~ ^[a-z0-9_-]+$ ]] || { echo "bad username: $1" >&2; exit 2; }; }
+account_id() { psql_db "$DB" -v u="$1" <<<"SELECT id FROM accounts WHERE username = :'u'"; }
+prelude() { echo "CREATE TEMP TABLE ac AS SELECT id, name FROM canvases WHERE account_id = '$1';"; }
+
+counts_sql() {  # one line per table: name|count, for account $1, against whatever DB it runs in
+  local a=$1 t w
+  prelude "$a"
+  for e in "${TABLES[@]}"; do t=${e%%|*}; w=${e#*|}; w=${w//:\'a\'/\'$a\'}; echo "SELECT '$t', count(*) FROM $t WHERE $w;"; done
+  echo "SELECT 'cron_records', count(*) FROM ($CRON_SELECT) x;"
+}
+
+cmd_archive() {
+  local u=$1 a out; valid_user "$u"; a=$(account_id "$u")
+  [[ -n $a ]] || { echo "no account $u" >&2; exit 1; }
+  out=$DIR/$u.sql.gz
+  {
+    echo "-- Dark Classic account archive: $u ($a), made $(date -u +%FT%TZ) by data/accounts archive"
+    echo "-- Load with: psql -1 -v ON_ERROR_STOP=1 -f <this file> (data/accounts restore does this)"
+    # Everything below is read in one snapshot, so the archive is consistent.
+    psql_db "$DB" <<SQL
+BEGIN ISOLATION LEVEL REPEATABLE READ;   -- one consistent snapshot (it only reads; the temp table is per session)
+$(prelude "$a")
+$(for e in "${TABLES[@]}"; do t=${e%%|*}; w=${e#*|}; w=${w//:\'a\'/\'$a\'}
+  cols=$(psql_db "$DB" <<<"SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema='public' AND table_name='$t'")
+  printf '%s\n' "\\echo 'COPY $t ($cols) FROM stdin;'"
+  echo "COPY (SELECT $cols FROM $t WHERE $w) TO STDOUT;"
+  printf '%s\n' "\\echo '\\\\.'"
+done
+cols=$(psql_db "$DB" <<<"SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema='public' AND table_name='cron_records'")
+printf '%s\n' "\\echo 'COPY cron_records ($cols) FROM stdin;'"
+echo "COPY (SELECT $cols FROM ($CRON_SELECT) x) TO STDOUT;"
+printf '%s\n' "\\echo '\\\\.'")
+COMMIT;
+SQL
+  } | gzip -9 > "$out.tmp"
+  # manifest: row counts per table, as loaded from the file itself (so it describes the file)
+  local copies; copies=$(gunzip -c "$out.tmp" | awk '/^COPY /{t=$2; n=0; next} /^\\\.$/{print t"|"n; next} t!=""{n++}')
+  COPIES=$copies python3 - "$u" "$a" "$out.tmp" > "$DIR/$u.json.tmp" <<'PY'
+import sys, json, hashlib, os
+u, a, f = sys.argv[1:4]
+rows = dict(l.strip().split("|") for l in os.environ["COPIES"].splitlines() if "|" in l)
+print(json.dumps({"username": u, "account_id": a, "rows": {k: int(v) for k, v in rows.items()},
+                  "sha256": hashlib.sha256(open(f, "rb").read()).hexdigest(), "verified": False}, indent=1))
+PY
+  mv "$out.tmp" "$out"; mv "$DIR/$u.json.tmp" "$DIR/$u.json"
+  echo "archived $u: $(du -h "$out" | cut -f1), $(python3 -c "import json,sys; r=json.load(open(sys.argv[1]))['rows']; print(sum(r.values()), 'rows')" "$DIR/$u.json")"
+}
+
+ensure_scratch() {
+  if [[ -z $(psql_db "$DB" <<<"SELECT 1 FROM pg_database WHERE datname = '$SCRATCH'") ]]; then
+    psql_db "$DB" <<<"CREATE DATABASE $SCRATCH"
+    "${C[@]}" exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --schema-only' | psql_db "$SCRATCH" >/dev/null
+  fi
+}
+
+cmd_verify() {
+  local u=$1 a want got; valid_user "$u"
+  [[ -f $DIR/$u.sql.gz && -f $DIR/$u.json ]] || { echo "no archive for $u" >&2; exit 1; }
+  python3 - "$DIR/$u.json" "$DIR/$u.sql.gz" <<'PY' || { echo "checksum mismatch: $u" >&2; exit 1; }
+import sys, json, hashlib
+m = json.load(open(sys.argv[1])); sys.exit(0 if hashlib.sha256(open(sys.argv[2], "rb").read()).hexdigest() == m["sha256"] else 1)
+PY
+  a=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['account_id'])" "$DIR/$u.json")
+  ensure_scratch
+  want=$(python3 -c "import json,sys; [print(f'{k}|{v}') for k,v in sorted(json.load(open(sys.argv[1]))['rows'].items())]" "$DIR/$u.json")
+  got=$({ echo "BEGIN;"; gunzip -c "$DIR/$u.sql.gz"; counts_sql "$a"; echo "ROLLBACK;"; } | psql_db "$SCRATCH" -F'|' | grep '|' | sort)
+  if [[ "$want" == "$got" ]]; then
+    python3 - "$DIR/$u.json" <<'PY'
+import sys, json; f = sys.argv[1]; m = json.load(open(f)); m["verified"] = True; json.dump(m, open(f, "w"), indent=1)
+PY
+    echo "verified $u: the archive loads, and every table's row count matches"
+  else
+    echo "VERIFY FAILED for $u"; diff <(echo "$want") <(echo "$got") || true; exit 1
+  fi
+}
+
+cmd_delete() {
+  local u=$1 a want; valid_user "$u"
+  [[ -f $DIR/$u.json ]] || { echo "no archive for $u" >&2; exit 1; }
+  python3 -c "import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))['verified'] else 1)" "$DIR/$u.json" \
+    || { echo "archive of $u isn't verified: run verify first" >&2; exit 1; }
+  a=$(account_id "$u"); [[ -n $a ]] || { echo "no account $u (already deleted?)" >&2; exit 1; }
+  [[ $a == $(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['account_id'])" "$DIR/$u.json") ]] \
+    || { echo "account id differs from the archive's" >&2; exit 1; }
+  want=$(python3 -c "import json,sys; [print(f'{k}|{v}') for k,v in sorted(json.load(open(sys.argv[1]))['rows'].items())]" "$DIR/$u.json")
+  # Everything below runs in one transaction: the checks, then the deletes. Any failed check aborts it.
+  psql_db "$DB" -v a="$a" -v u="$u" <<SQL
+SET lock_timeout = '10s';
+SET statement_timeout = '30min';
+BEGIN;
+$(prelude "$a")
+CREATE TEMP TABLE want (t text, n bigint);
+$(while IFS='|' read -r t n; do echo "INSERT INTO want VALUES ('$t', $n);"; done <<<"$want")
+CREATE TEMP TABLE now_ (t text, n bigint);
+$(counts_sql "$a" | sed -n 's/^SELECT \(.*\);$/INSERT INTO now_ SELECT \1;/p')
+DO \$\$ BEGIN
+  IF (SELECT keep_active FROM accounts WHERE id = '$a') OR EXISTS (SELECT 1 FROM canvases WHERE account_id = '$a' AND keep_active) THEN
+    RAISE EXCEPTION 'account or a canvas is kept (keep_active): not deleting'; END IF;
+  IF EXISTS (SELECT 1 FROM custom_domains WHERE canvas IN (SELECT name FROM ac)) THEN
+    RAISE EXCEPTION 'has a custom domain: not deleting'; END IF;
+  IF EXISTS (SELECT t, n FROM want EXCEPT SELECT t, n FROM now_) OR EXISTS (SELECT t, n FROM now_ EXCEPT SELECT t, n FROM want) THEN
+    RAISE EXCEPTION 'production differs from the archive (changed since?): not deleting'; END IF;
+  IF EXISTS (SELECT 1 FROM static_asset_deploys WHERE uploaded_by_account_id = '$a' AND canvas_id NOT IN (SELECT id FROM ac))
+     OR EXISTS (SELECT 1 FROM canvases WHERE id IN (SELECT canvas_id FROM user_data WHERE account_id = '$a') AND account_id <> '$a') THEN
+    RAISE EXCEPTION 'rows elsewhere reference this account: not deleting'; END IF;
+END \$\$;
+-- traces and cron history aren't archived (debugging data); they go too
+DELETE FROM function_results_v3 WHERE canvas_id IN (SELECT id FROM ac);
+DELETE FROM function_arguments  WHERE canvas_id IN (SELECT id FROM ac);
+DELETE FROM stored_events_v2    WHERE canvas_id IN (SELECT id FROM ac);
+DELETE FROM traces_v0           WHERE canvas_id IN (SELECT id FROM ac);
+DELETE FROM cron_records        WHERE canvas_id IN (SELECT id FROM ac);
+DELETE FROM events_v2           WHERE canvas_id IN (SELECT id FROM ac);
+DELETE FROM op_ctrs             WHERE canvas_id IN (SELECT id FROM ac);
+DELETE FROM scheduling_rules    WHERE canvas_id IN (SELECT id FROM ac);
+DELETE FROM static_asset_deploys WHERE canvas_id IN (SELECT id FROM ac);
+DELETE FROM secrets             WHERE canvas_id IN (SELECT id FROM ac);
+DELETE FROM custom_domains      WHERE canvas IN (SELECT name FROM ac);
+DELETE FROM toplevel_oplists    WHERE canvas_id IN (SELECT id FROM ac);
+DELETE FROM user_data           WHERE account_id = '$a' OR canvas_id IN (SELECT id FROM ac);
+DELETE FROM canvases            WHERE account_id = '$a';
+DELETE FROM registered_tunnelhosts WHERE user_id = '$a';
+DELETE FROM packages_v0         WHERE user_id = '$a' OR author_id = '$a';
+DELETE FROM access              WHERE access_account = '$a' OR organization_account = '$a';
+DELETE FROM accounts            WHERE id = '$a';
+COMMIT;
+SQL
+  echo "deleted $u from production (archive: $DIR/$u.sql.gz)"
+}
+
+cmd_restore() {
+  local f=$1 u a
+  [[ -f $f ]] || { echo "no file $f" >&2; exit 1; }
+  local hdr; hdr=$( (gunzip -c "$f" 2>/dev/null || true) | head -1)   # (head closes the pipe early)
+  u=$(sed -n 's/^-- Dark Classic account archive: \([a-z0-9_-]*\) (\([0-9a-f-]*\)).*/\1/p' <<<"$hdr")
+  a=$(sed -n 's/^-- Dark Classic account archive: [a-z0-9_-]* (\([0-9a-f-]*\)).*/\1/p' <<<"$hdr")
+  [[ -n $u && -n $a ]] || { echo "not an account archive: $f" >&2; exit 1; }
+  [[ -z $(account_id "$u") ]] || { echo "account $u already exists" >&2; exit 1; }
+  # canvas names and domains in the archive must be free (another account may have taken one)
+  local clash
+  clash=$({ echo "BEGIN;"; gunzip -c "$f"; cat <<SQL
+SELECT 'taken canvas name: ' || c.name FROM canvases c WHERE c.account_id = '$a' AND (SELECT count(*) FROM canvases c2 WHERE c2.name = c.name) > 1;
+ROLLBACK;
+SQL
+  } | psql_db "$DB" 2>&1 | grep -E "taken|ERROR" || true)
+  [[ -z $clash ]] || { echo "can't restore $u: $clash" >&2; exit 1; }
+  gunzip -c "$f" | psql_db "$DB" -1 >/dev/null
+  echo "restored $u ($a). Its canvases are inactive (keep_active false) until set otherwise."
+}
+
+cmd_batch() {
+  local n=$1 del=${2:-}
+  [[ $n =~ ^[0-9]+$ ]] || { echo "usage: $0 batch <N> [--delete]" >&2; exit 2; }
+  # least recently changed first; never kept accounts, never ones with a custom domain
+  psql_db "$DB" -v n="$n" <<'SQL' | while read -r u; do
+SELECT a.username FROM accounts a
+WHERE NOT coalesce(a.keep_active, false)
+  AND NOT EXISTS (SELECT 1 FROM canvases c WHERE c.account_id = a.id AND coalesce(c.keep_active, false))
+  AND NOT EXISTS (SELECT 1 FROM canvases c JOIN custom_domains d ON d.canvas = c.name WHERE c.account_id = a.id)
+  AND a.username ~ '^[a-z0-9_-]+$'
+ORDER BY greatest(a.updated_at, (SELECT max(updated_at) FROM canvases c WHERE c.account_id = a.id)) NULLS FIRST
+LIMIT :n
+SQL
+    [[ -f $DIR/$u.json ]] && continue
+    cmd_archive "$u" && cmd_verify "$u" && { [[ $del == --delete ]] && cmd_delete "$u" || true; }
+  done
+}
+
+case ${1:-} in
+  archive) cmd_archive "${2:?username}" ;;
+  verify)  cmd_verify "${2:?username}" ;;
+  delete)  cmd_delete "${2:?username}" ;;
+  restore) cmd_restore "${2:?file}" ;;
+  batch)   cmd_batch "${2:?N}" "${3:-}" ;;
+  *) sed -n '2,20p' "$0"; exit 2 ;;
+esac
