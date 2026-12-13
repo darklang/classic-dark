@@ -103,6 +103,23 @@ auto-deleted), else create `classic-data` from the latest snapshot first.
 Test a restore now and then (into a scratch database, or a staging VM): a backup that's never
 been restored isn't proven.
 
+## Keeping the database small
+
+Traces and cron history were most of the database (Dec 2026: 196 of 228 GB), and ~85% of user
+data belonged to accounts that are no longer kept. Two tools keep it small:
+
+- **`data/gc`**: trims traces to what the editor can show (each handler's newest 10, the 404 list's
+  last 7 days, each function's newest 10) and cron history to each cron's latest run plus 30 days.
+  Small batches with pauses; stop and re-run any time. `--dry-run` reports what it would remove;
+  `--canvas <name>` limits it to one canvas. Runs nightly at 05:00 UTC (`classic-gc.timer`, before
+  the backup) once `state/gc` exists: `touch state/gc` turns it on, `rm state/gc` off.
+- **`data/accounts`**: archives an inactive account (and everything it owns, except traces) to
+  `/mnt/classic/archive/<user>.sql.gz`, verifies the file loads with identical row counts, and
+  only then deletes it from production. `data/accounts restore <file>` brings it back in one
+  transaction. `data/accounts batch <N> [--delete]` does the least recently used N. Archives hold
+  password hashes, emails and customers' secrets: they belong in a private bucket with the same
+  rules as the backups. The same file is what someone self-hosting loads (`psql -1 -f`).
+
 ## Alerts
 
 - **BetterUptime HTTP monitors** on `https://darklang.com/login` and a builtwithdark canvas:

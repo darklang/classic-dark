@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# Trims traces and cron history, the data nobody reads that made up most of the database
+# (Dec 2026: 196 of 228 GB). Runs nightly (classic-gc.timer); safe to stop and re-run any time.
+#
+#   traces: for each canvas, keep every trace the editor can show (each handler's newest 10, the
+#           404 list's last 7 days, each function's newest 10); delete the rest from
+#           function_results_v3, function_arguments and stored_events_v2.
+#   crons:  keep the newest cron_records row per cron (CronChecker reads only that, to know when
+#           it's next due) and anything from the last 30 days; delete the rest.
+#
+#   data/gc [--dry-run] [--only traces|crons] [--canvas <name>] [--minutes N]
+# Deletes in small batches (one short transaction each) with a pause between them, so it never
+# holds a long lock or saturates the disk. --minutes (default 240) stops it cleanly after that long.
+set -euo pipefail
+cd "$(dirname "$0")/.." || exit 1
+dry=f; only=all; canvas=; minutes=240
+while (($#)); do case $1 in
+  --dry-run) dry=t ;; --only) only=$2; shift ;; --canvas) canvas=$2; shift ;; --minutes) minutes=$2; shift ;;
+  *) echo "usage: $0 [--dry-run] [--only traces|crons] [--canvas <name>] [--minutes N]" >&2; exit 2 ;;
+esac; shift; done
+[[ $only =~ ^(all|traces|crons)$ && $minutes =~ ^[0-9]+$ && $canvas =~ ^[a-z0-9_-]*$ ]] || { echo "bad arguments" >&2; exit 2; }
+psql() { docker compose -p classic --env-file images.env exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -qtA "$@"' sh "$@"; }
+
+echo "gc: start $(date -u +%FT%TZ) dry_run=$dry only=$only canvas=${canvas:-all} minutes=$minutes"
+psql -v dry="$dry" -v only="$only" -v canvas="$canvas" -v minutes="$minutes" <<'SQL'
+SET lock_timeout = '5s';
+SET statement_timeout = 0;
+SELECT set_config('gc.dry', :'dry', false), set_config('gc.only', :'only', false),
+       set_config('gc.canvas', :'canvas', false), set_config('gc.minutes', :'minutes', false) \g /dev/null
+DO $$
+DECLARE
+  dry      boolean     := current_setting('gc.dry')::boolean;
+  only_    text        := current_setting('gc.only');
+  one      text        := nullif(current_setting('gc.canvas'), '');
+  deadline timestamptz := clock_timestamp() + make_interval(mins => current_setting('gc.minutes')::int);
+  batch    int := 500;      -- traces per delete (each trace has many function results)
+  c record; n bigint; total bigint := 0; doomed bigint;
+  lo bigint; hi bigint; maxid bigint; step bigint := 20000; crons bigint := 0;
+BEGIN
+  IF only_ IN ('all', 'traces') THEN
+    -- session temp tables: they survive the COMMITs between batches
+    CREATE TEMP TABLE IF NOT EXISTS gc_keep (trace_id uuid);
+    CREATE TEMP TABLE IF NOT EXISTS gc_doomed (trace_id uuid, n bigint);
+    CREATE INDEX IF NOT EXISTS gc_doomed_n ON gc_doomed (n);
+    FOR c IN SELECT id, name FROM canvases
+             WHERE (one IS NULL OR name = one)
+               AND (EXISTS (SELECT 1 FROM stored_events_v2 s WHERE s.canvas_id = canvases.id)
+                 OR EXISTS (SELECT 1 FROM function_arguments f WHERE f.canvas_id = canvases.id)
+                 OR EXISTS (SELECT 1 FROM function_results_v3 r WHERE r.canvas_id = canvases.id))
+             ORDER BY name
+    LOOP
+      EXIT WHEN clock_timestamp() > deadline;
+      TRUNCATE gc_keep, gc_doomed;
+      -- what the editor can show (TraceInputs.fs, TraceFunctionArguments.fs):
+      --   each handler's newest 10 requests: paths matching its route, as Routing.routeToPostgresPattern
+      --   builds it (`:var` segments match anything; literal % and _ escaped);
+      --   the 404 list: one request per path from the last 7 days;
+      --   each function's newest 10 calls.
+      -- One indexed pass: the newest 10 per request path. Every handler's newest 10 are among
+      -- them (any request in a handler's top 10 is in its own path's top 10), and so is each
+      -- path's latest request, which the 404 list uses. Then match candidates to handlers.
+      INSERT INTO gc_keep
+        WITH cand AS (
+          SELECT trace_id, module, path, modifier, timestamp, rn FROM (
+            SELECT trace_id, module, path, modifier, timestamp,
+                   row_number() OVER (PARTITION BY module, path, modifier ORDER BY timestamp DESC) rn
+            FROM stored_events_v2 WHERE canvas_id = c.id) r
+          WHERE rn <= 10),
+        h AS (
+          SELECT tlid, module, modifier,
+            CASE WHEN lower(module) = 'http' THEN
+              '/' || array_to_string(ARRAY(
+                SELECT CASE WHEN seg LIKE ':%' THEN '%' ELSE seg END
+                FROM unnest(string_to_array(replace(replace(name, '%', '\%'), '_', '\_'), '/'))
+                     WITH ORDINALITY AS u(seg, i)
+                WHERE seg <> '' ORDER BY i), '/')
+            ELSE replace(replace(name, '%', '\%'), '_', '\_') END AS pattern
+          FROM toplevel_oplists
+          WHERE canvas_id = c.id AND module IS NOT NULL AND name IS NOT NULL AND deleted IS NOT TRUE)
+        SELECT trace_id FROM (
+          SELECT cand.trace_id, row_number() OVER (PARTITION BY h.tlid ORDER BY cand.timestamp DESC) hn
+          FROM h JOIN cand ON cand.module = h.module AND cand.modifier = h.modifier AND cand.path LIKE h.pattern) m
+        WHERE hn <= 10
+        UNION
+        SELECT trace_id FROM cand WHERE rn = 1 AND timestamp > now() - interval '7 days'
+        UNION
+        SELECT trace_id FROM (
+          SELECT trace_id, row_number() OVER (PARTITION BY tlid ORDER BY ts DESC) rn
+          FROM (SELECT tlid, trace_id, max(timestamp) ts FROM function_arguments
+                WHERE canvas_id = c.id GROUP BY tlid, trace_id) d) f WHERE rn <= 10;
+      ANALYZE gc_keep;   -- without statistics Postgres compares every row with every kept id
+      -- everything else this canvas has now (traces written from here on are never in this list)
+      INSERT INTO gc_doomed
+        SELECT trace_id, row_number() OVER () FROM (
+          SELECT trace_id FROM stored_events_v2 WHERE canvas_id = c.id
+          UNION SELECT trace_id FROM function_arguments WHERE canvas_id = c.id
+          UNION SELECT trace_id FROM function_results_v3 WHERE canvas_id = c.id) a
+        WHERE NOT EXISTS (SELECT 1 FROM gc_keep k WHERE k.trace_id = a.trace_id);
+      ANALYZE gc_doomed;
+      SELECT count(*) INTO doomed FROM gc_doomed;
+      COMMIT;
+      CONTINUE WHEN doomed = 0;
+      RAISE NOTICE 'traces: % keeps %, removes % traces', c.name, (SELECT count(*) FROM gc_keep), doomed;
+      CONTINUE WHEN dry;
+      lo := 0;
+      WHILE lo < doomed AND clock_timestamp() <= deadline LOOP
+        DELETE FROM function_results_v3 WHERE canvas_id = c.id
+          AND trace_id IN (SELECT d.trace_id FROM gc_doomed d WHERE d.n > lo AND d.n <= lo + batch);
+        GET DIAGNOSTICS n = ROW_COUNT; total := total + n;
+        DELETE FROM function_arguments WHERE canvas_id = c.id
+          AND trace_id IN (SELECT d.trace_id FROM gc_doomed d WHERE d.n > lo AND d.n <= lo + batch);
+        DELETE FROM stored_events_v2 WHERE canvas_id = c.id
+          AND trace_id IN (SELECT d.trace_id FROM gc_doomed d WHERE d.n > lo AND d.n <= lo + batch);
+        COMMIT;
+        lo := lo + batch;
+        PERFORM pg_sleep(0.2);
+      END LOOP;
+      RAISE NOTICE 'traces: % done; function results removed so far: %', c.name, total;
+    END LOOP;
+  END IF;
+
+  IF only_ IN ('all', 'crons') AND clock_timestamp() <= deadline THEN
+    -- by id range; a row goes if a newer row exists for the same cron and it's over 30 days old
+    SELECT min(id), max(id) INTO lo, maxid FROM cron_records
+      WHERE one IS NULL OR canvas_id = (SELECT id FROM canvases WHERE name = one);
+    IF dry THEN
+      RAISE NOTICE 'crons: ids % to %; would keep the newest per cron plus 30 days', lo, maxid;
+    ELSE
+      WHILE lo IS NOT NULL AND lo <= maxid AND clock_timestamp() <= deadline LOOP
+        hi := lo + step;
+        DELETE FROM cron_records r
+         WHERE r.id >= lo AND r.id < hi
+           AND r.ran_at < now() - interval '30 days'
+           AND (one IS NULL OR r.canvas_id = (SELECT id FROM canvases WHERE name = one))
+           AND EXISTS (SELECT 1 FROM cron_records n2 WHERE n2.tlid = r.tlid AND n2.canvas_id = r.canvas_id AND n2.id > r.id);
+        GET DIAGNOSTICS n = ROW_COUNT; crons := crons + n;
+        COMMIT;
+        lo := hi;
+        PERFORM pg_sleep(0.1);
+      END LOOP;
+      RAISE NOTICE 'crons: removed % rows, reached id % of %', crons, lo, maxid;
+    END IF;
+  END IF;
+  RAISE NOTICE 'gc: finished at %', clock_timestamp();
+END $$;
+SQL

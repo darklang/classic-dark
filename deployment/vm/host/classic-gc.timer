@@ -1,0 +1,6 @@
+[Unit]
+Description=Dark Classic nightly trim of traces and cron history, before the 07:00 UTC backup
+[Timer]
+OnCalendar=*-*-* 05:00:00 UTC
+[Install]
+WantedBy=timers.target

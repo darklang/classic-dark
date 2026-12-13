@@ -9,8 +9,8 @@ meta() { curl -fsS -H Metadata-Flavor:Google "http://metadata.google.internal/co
 # 1. Units
 cp host/*.service host/*.timer /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --quiet classic-firewall.service classic.service classic-backup.timer classic-sampler.service
-systemctl start classic-backup.timer
+systemctl enable --quiet classic-firewall.service classic.service classic-backup.timer classic-sampler.service classic-gc.timer
+systemctl start classic-backup.timer classic-gc.timer   # classic-gc only runs if state/gc exists (data/gc)
 systemctl restart classic-sampler.service   # picks up a changed host/sampler.sh
 
 # 2. CI's deploy access. Instance metadata classic-deployer = CI's OS Login user (host/ci-access.sh

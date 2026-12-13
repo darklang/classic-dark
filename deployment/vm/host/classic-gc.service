@@ -1,0 +1,8 @@
+[Unit]
+Description=Dark Classic: trim traces and cron history (data/gc)
+ConditionPathExists=/mnt/classic/vm/state/gc
+[Service]
+Type=oneshot
+ExecStart=/mnt/classic/vm/data/gc --minutes 110
+Nice=10
+IOSchedulingClass=idle
