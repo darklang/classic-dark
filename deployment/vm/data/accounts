@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016  # $POSTGRES_* in single quotes expand inside the postgres container
 # Archive inactive accounts out of the database, and bring them back on request.
 #
 #   data/accounts archive <username>   write archive/<username>.sql.gz + .json (row counts, sha256)
@@ -215,7 +216,7 @@ ORDER BY greatest(a.updated_at, (SELECT max(updated_at) FROM canvases c WHERE c.
 LIMIT :n
 SQL
     [[ -f $DIR/$u.json ]] && continue
-    cmd_archive "$u" && cmd_verify "$u" && { [[ $del == --delete ]] && cmd_delete "$u" || true; }
+    if cmd_archive "$u" && cmd_verify "$u" && [[ $del == --delete ]]; then cmd_delete "$u"; fi
   done
 }
 
