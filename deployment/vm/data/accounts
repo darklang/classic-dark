@@ -5,14 +5,18 @@
 #   data/accounts archive <username>   write archive/<username>.sql.gz + .json (row counts, sha256)
 #   data/accounts verify  <username>   load the archive into a scratch database (in a transaction
 #                                      that's rolled back) and compare its row counts with the .json
+#   data/accounts upload  <username>   copy a verified archive to the private archive bucket, then
+#                                      read it back and compare checksums
 #   data/accounts delete  <username>   remove the account from production. Refuses unless: it and all
 #                                      its canvases are inactive (keep_active false), it has no custom
-#                                      domain, its archive verified, and production still has exactly
-#                                      the rows the archive has (nothing changed since).
-#   data/accounts restore <file.sql.gz> load an archive back, in one transaction. Refuses if the
-#                                      username, a canvas name or a domain is taken.
-#   data/accounts batch <N> [--delete]  archive + verify (+ delete) the N least recently used
-#                                      inactive accounts that have no archive yet.
+#                                      domain, its archive is verified and uploaded (and still in the
+#                                      bucket), and production still has exactly the rows the archive
+#                                      has (nothing changed since).
+#   data/accounts restore <username|file.sql.gz>  load an archive back, in one transaction (fetched
+#                                      from the bucket if it isn't here). Refuses if the username, a
+#                                      canvas name or a domain is taken.
+#   data/accounts batch <N> [--delete]  archive + verify + upload (+ delete) the N least recently
+#                                      used inactive accounts that have no archive yet.
 #
 # An archive holds the account and everything it owns: canvases, code (toplevel_oplists), datastores
 # (user_data), secrets, custom domains, static asset deploys, scheduling rules, op counters, queued
@@ -20,14 +24,21 @@
 # or sessions. It's plain SQL (COPY blocks): `psql -1 -f` loads it into any Dark Classic database
 # with this schema, which is also how someone self-hosting gets their canvases.
 #
-# Archives hold password hashes, emails and customers' secrets: keep them where the backups are
-# (private bucket; the VM can add files, not delete them). Upload: data/accounts-upload (TODO).
+# Archives hold password hashes, emails and customers' secrets. They go to a private bucket,
+# gs://dark-<vm>-account-archives (host/provision.sh): kept indefinitely, and the VM can add and read
+# files there but not delete or overwrite them.
 set -euo pipefail
 trap 'echo "data/accounts: failed at line $LINENO" >&2' ERR
 cd "$(dirname "$0")/.." || exit 1
 DIR=/mnt/classic/archive
 mkdir -p "$DIR"; chmod 700 "$DIR"
 C=(docker compose -p classic --env-file images.env)
+meta() { curl -fsS -H Metadata-Flavor:Google "http://metadata.google.internal/computeMetadata/v1/instance/$1"; }
+bucket() { echo "gs://dark-$(meta name)-account-archives"; }
+mget() { python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2]) or '')" "$DIR/$1.json" "$2"; }
+mset() { python3 -c "import json,sys; f=sys.argv[1]; m=json.load(open(f)); m[sys.argv[2]]=sys.argv[3]; json.dump(m, open(f,'w'), indent=1)" "$DIR/$1.json" "$2" "$3"; }
+# the remote file's sha256, read back from the bucket (not the bucket's own metadata)
+remote_sha() { gcloud storage cat "$1" 2>/dev/null | sha256sum | cut -d' ' -f1; }
 psql_db() { "${C[@]}" exec -T postgres sh -c 'db=$1; shift; psql -U "$POSTGRES_USER" -d "$db" -v ON_ERROR_STOP=1 -qtA "$@"' sh "$@"; }
 main_db() { "${C[@]}" exec -T postgres sh -c 'echo "$POSTGRES_DB"'; }
 DB=$(main_db)
@@ -128,11 +139,27 @@ PY
   fi
 }
 
+cmd_upload() {
+  local u=$1 b sha; valid_user "$u"
+  [[ -f $DIR/$u.json && -f $DIR/$u.sql.gz ]] || { echo "no archive for $u" >&2; exit 1; }
+  [[ $(mget "$u" verified) == True ]] || { echo "archive of $u isn't verified: run verify first" >&2; exit 1; }
+  b="$(bucket)/$u"; sha=$(mget "$u" sha256)
+  # --no-clobber: an archive already there is never replaced (the VM couldn't anyway)
+  gcloud storage cp --no-clobber "$DIR/$u.sql.gz" "$b.sql.gz" >/dev/null 2>&1 || true
+  [[ $(remote_sha "$b.sql.gz") == "$sha" ]] || { echo "upload of $u: the bucket's copy doesn't match (checksum)" >&2; exit 1; }
+  mset "$u" uploaded "$b.sql.gz"
+  gcloud storage cp --no-clobber "$DIR/$u.json" "$b.json" >/dev/null 2>&1 || true
+  echo "uploaded $u: $b.sql.gz (checksum matches)"
+}
+
 cmd_delete() {
   local u=$1 a want; valid_user "$u"
   [[ -f $DIR/$u.json ]] || { echo "no archive for $u" >&2; exit 1; }
   python3 -c "import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))['verified'] else 1)" "$DIR/$u.json" \
     || { echo "archive of $u isn't verified: run verify first" >&2; exit 1; }
+  local up; up=$(mget "$u" uploaded)
+  [[ -n $up ]] || { echo "archive of $u isn't uploaded: run upload first" >&2; exit 1; }
+  [[ $(remote_sha "$up") == "$(mget "$u" sha256)" ]] || { echo "the bucket's copy of $u is missing or differs: not deleting" >&2; exit 1; }
   a=$(account_id "$u"); [[ -n $a ]] || { echo "no account $u (already deleted?)" >&2; exit 1; }
   [[ $a == $(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['account_id'])" "$DIR/$u.json") ]] \
     || { echo "account id differs from the archive's" >&2; exit 1; }
@@ -184,6 +211,10 @@ SQL
 
 cmd_restore() {
   local f=$1 u a
+  if [[ $f != */* && $f != *.sql.gz ]]; then          # a username: local archive, else the bucket's
+    valid_user "$f"; u=$f; f=$DIR/$u.sql.gz
+    [[ -f $f ]] || gcloud storage cp "$(bucket)/$u.sql.gz" "$f" >/dev/null 2>&1 || { echo "no archive for $u here or in $(bucket)" >&2; exit 1; }
+  fi
   [[ -f $f ]] || { echo "no file $f" >&2; exit 1; }
   local hdr; hdr=$( (gunzip -c "$f" 2>/dev/null || true) | head -1)   # (head closes the pipe early)
   u=$(sed -n 's/^-- Dark Classic account archive: \([a-z0-9_-]*\) (\([0-9a-f-]*\)).*/\1/p' <<<"$hdr")
@@ -216,15 +247,17 @@ ORDER BY greatest(a.updated_at, (SELECT max(updated_at) FROM canvases c WHERE c.
 LIMIT :n
 SQL
     [[ -f $DIR/$u.json ]] && continue
-    if cmd_archive "$u" && cmd_verify "$u" && [[ $del == --delete ]]; then cmd_delete "$u"; fi
+    cmd_archive "$u"; cmd_verify "$u"; cmd_upload "$u"   # each exits on failure, stopping the batch
+    if [[ $del == --delete ]]; then cmd_delete "$u"; fi
   done
 }
 
 case ${1:-} in
   archive) cmd_archive "${2:?username}" ;;
   verify)  cmd_verify "${2:?username}" ;;
+  upload)  cmd_upload "${2:?username}" ;;
   delete)  cmd_delete "${2:?username}" ;;
-  restore) cmd_restore "${2:?file}" ;;
+  restore) cmd_restore "${2:?username or file}" ;;
   batch)   cmd_batch "${2:?N}" "${3:-}" ;;
-  *) sed -n '2,20p' "$0"; exit 2 ;;
+  *) sed -n '3,28p' "$0"; exit 2 ;;
 esac

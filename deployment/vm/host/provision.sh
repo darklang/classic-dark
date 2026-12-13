@@ -14,6 +14,7 @@ DATA_GB=400                # full copy, nothing dropped (~240 GB used today); re
 IP_NAME="$VM-ip"
 SA="$VM-vm"                # per-VM service account: logs, metrics, images, its own secrets and backups
 BACKUP_BUCKET="dark-$VM-db-backups"
+ARCHIVE_BUCKET="dark-$VM-account-archives"
 
 g() { gcloud --project "$PROJECT" "$@"; }
 
@@ -24,8 +25,7 @@ g compute addresses describe "$IP_NAME" --region "$REGION" >/dev/null 2>&1 ||
 # Service account with minimal roles
 g iam service-accounts describe "$SA@$PROJECT.iam.gserviceaccount.com" >/dev/null 2>&1 ||
   g iam service-accounts create "$SA" --display-name "Dark Classic VM"
-# cloudsql.client: only for the cutover's replication and copy-back; remove after the move
-for role in roles/logging.logWriter roles/monitoring.metricWriter roles/artifactregistry.reader roles/cloudsql.client; do
+for role in roles/logging.logWriter roles/monitoring.metricWriter roles/artifactregistry.reader; do
   g projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA@$PROJECT.iam.gserviceaccount.com" --role "$role" --condition=None >/dev/null
 done
 
@@ -42,6 +42,22 @@ for role in roles/storage.objectCreator roles/storage.objectViewer; do
   gcloud storage buckets add-iam-policy-binding "gs://$BACKUP_BUCKET" --member "serviceAccount:$SA@$PROJECT.iam.gserviceaccount.com" --role "$role" >/dev/null
 done
 }
+
+# Account archives (data/accounts): inactive accounts moved out of the database. Kept indefinitely;
+# they hold password hashes, emails and secrets, so: private, and the VM can add and read, not delete.
+[ -n "$STAGING" ] || { gcloud storage buckets describe "gs://$ARCHIVE_BUCKET" >/dev/null 2>&1 ||
+  gcloud storage buckets create "gs://$ARCHIVE_BUCKET" --project "$PROJECT" --location "$REGION" \
+    --uniform-bucket-level-access --public-access-prevention
+for role in roles/storage.objectCreator roles/storage.objectViewer; do
+  gcloud storage buckets add-iam-policy-binding "gs://$ARCHIVE_BUCKET" --member "serviceAccount:$SA@$PROJECT.iam.gserviceaccount.com" --role "$role" >/dev/null
+done
+}
+
+# Staging loads its data from production's latest backup (host/staging-load-backup), so it may read
+# production's backups. That's no more than it holds anyway; deleting staging's service account
+# (host/teardown-staging) ends it.
+[ -z "$STAGING" ] || gcloud storage buckets add-iam-policy-binding gs://dark-classic-db-backups \
+  --member "serviceAccount:$SA@$PROJECT.iam.gserviceaccount.com" --role roles/storage.objectViewer >/dev/null
 
 # Secrets (Secret Manager), named after the VM so staging can't read production's. The VM
 # fetches them at every boot (startup.sh). Created once from local files:
