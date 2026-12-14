@@ -37,7 +37,7 @@
 
 Outside the machine: Google Pub/Sub, used only to wake the queueworker (the
 events themselves are in Postgres, and a restarted worker re-sends wake-ups for anything
-waiting), the `dark-traces` bucket (one old handler's traces), Rollbar, Honeycomb, Cloud DNS
+waiting), Rollbar, Honeycomb, Cloud DNS
 (only for Caddy's wildcard certificates), Artifact Registry (images), Secret Manager, and the
 `darklang-static-assets` bucket behind static.darklang.com.
 

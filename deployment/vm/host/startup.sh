@@ -54,8 +54,8 @@ fetch "$VM-clouddns-dns01" secrets/clouddns-dns01.json
 fetch "$VM-flags-json" flags/flags.json   # not secret, but names customers' canvases
 [ -f images.env ] || cp images.env.example images.env   # host/deploy sets VERSION
 # Staging runs production's config (env/app.env) against its own copy of the data: make sure
-# it can't touch production's queue, error tracker, traces, trace bucket or analytics. The queue and
-# trace bucket go to emulators (compose.staging.yml); Rollbar, telemetry and Heap are off. (Its secrets hold
+# it can't touch production's queue, error tracker, traces or analytics. The queue goes
+# to an emulator (compose.staging.yml); Rollbar, telemetry and Heap are off. (Its secrets hold
 # no credentials for any of them anyway; this doesn't rely on that.) The `none`s fill settings
 # that are required at startup but deliberately absent from staging's secrets.
 if [ "$(meta classic-staging)" = true ]; then
@@ -66,10 +66,6 @@ DARK_CONFIG_QUEUE_PUBSUB_SUBSCRIPTION_NAME=queueworker-subscription
 DARK_CONFIG_QUEUE_PUBSUB_CREATE_TOPIC=y
 DARK_CONFIG_QUEUE_PUBSUB_CREDENTIALS=none
 PUBSUB_EMULATOR_HOST=pubsub:8085
-DARK_CONFIG_TRACE_STORAGE_BUCKET_NAME=traces
-DARK_CONFIG_TRACE_STORAGE_CREATE_BUCKET=y
-DARK_CONFIG_TRACE_STORAGE_CREDENTIALS=none
-DARK_CONFIG_TRACE_STORAGE_BASE_URI=http://fakegcs:4443/storage/v1/
 DARK_CONFIG_ROLLBAR_ENABLED=n
 DARK_CONFIG_ROLLBAR_ENVIRONMENT=staging
 DARK_CONFIG_ROLLBAR_POST_SERVER_ITEM=none

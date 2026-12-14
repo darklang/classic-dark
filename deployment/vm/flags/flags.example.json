@@ -12,7 +12,6 @@
         "sample-one-in-250",
         "sample-one-in-100000",
         "sample-one-in-500000",
-        "sample-all-to-cloud-storage",
         "sample-one-in-5000"
       ],
       "fallthrough": {

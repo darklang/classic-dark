@@ -153,28 +153,6 @@ module PersistedSerializations =
 
         v<PT.Position> "simple" { x = 10; y = -16 }
 
-        v<LibBackend.TraceCloudStorage.CloudStorageFormat>
-          "simple"
-          { storageFormatVersion = 0
-            input =
-              [ "request",
-                V.RuntimeTypes.dval
-                |> LibExecution.DvalReprInternalNew.RoundtrippableSerializationFormatV0.fromRT ]
-            functionArguments =
-              [ V.tlid,
-                [ "testParam",
-                  V.RuntimeTypes.dval
-                  |> LibExecution.DvalReprInternalNew.RoundtrippableSerializationFormatV0.fromRT ] ]
-            functionResults =
-              [ (V.tlid,
-                 7UL,
-                 "testFn",
-                 LibExecution.DvalReprInternalHash.currentHashVersion,
-                 V.RuntimeTypes.dvals
-                 |> LibExecution.DvalReprInternalHash.hash
-                      LibExecution.DvalReprInternalHash.currentHashVersion,
-                 V.RuntimeTypes.dval
-                 |> LibExecution.DvalReprInternalNew.RoundtrippableSerializationFormatV0.fromRT) ] }
 
 
 

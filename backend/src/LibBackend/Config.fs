@@ -176,14 +176,6 @@ let queuePubSubCredentials = credentialsOption "DARK_CONFIG_QUEUE_PUBSUB_CREDENT
 // -------------------------
 // Traces
 // -------------------------
-let traceStorageBucketName = string "DARK_CONFIG_TRACE_STORAGE_BUCKET_NAME"
-
-let traceStorageBaseUri = string "DARK_CONFIG_TRACE_STORAGE_BASE_URI"
-
-let traceStorageCreateBucket = bool "DARK_CONFIG_TRACE_STORAGE_CREATE_BUCKET"
-
-let traceStorageCredentials =
-  credentialsOption "DARK_CONFIG_TRACE_STORAGE_CREDENTIALS"
 
 
 // -------------------------
