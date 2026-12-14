@@ -4,7 +4,7 @@
 set -euo pipefail
 
 # Applies artifact-registry-cleanup-policy.json to the `gcr.io` Artifact Registry
-# repo (which serves gcr.io/balmy-ground-195100/*): keep the 10 newest versions of
+# repo (which serves gcr.io/balmy-ground-195100/*): keep the 5 newest versions of
 # each image, delete the rest. Keep rules win over delete rules. Google evaluates
 # the policies about once a day.
 #

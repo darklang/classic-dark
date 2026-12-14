@@ -7,7 +7,7 @@
 #
 #   host/staging-load-backup [backup-object]    default: the newest in gs://dark-classic-db-backups
 #
-# Takes a few hours (a single stream of the whole dump). Run it detached:
+# Takes minutes for a ~35 GB database (a single stream of the whole dump). Run it detached:
 #   systemd-run --unit staging-load --collect host/staging-load-backup
 #   journalctl -u staging-load -f
 set -euo pipefail

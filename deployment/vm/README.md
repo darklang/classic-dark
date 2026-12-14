@@ -45,6 +45,7 @@ domaincheck/          tells Caddy which hostnames may get a certificate
 postgres/             postgresql.conf
 flags/                feature flags (flags.json, replaces LaunchDarkly)
 state/                runtime switches (the maintenance page)
-host/                 production VM: provision, boot setup, deploy, firewall, backups, systemd units
+host/                 production VM: provision, boot setup, deploy, firewall, backups, disk moves, systemd units
+data/                 database upkeep: trace/cron cleanup (gc), account archives, table compaction
 scripts/              maintenance (page on/off)
 ```

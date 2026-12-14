@@ -1,8 +1,8 @@
 [
   {
-    "name": "keep-10-newest-per-image",
+    "name": "keep-5-newest-per-image",
     "action": { "type": "Keep" },
-    "mostRecentVersions": { "keepCount": 10 }
+    "mostRecentVersions": { "keepCount": 5 }
   },
   {
     "name": "delete-everything-else",
