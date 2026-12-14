@@ -33,11 +33,11 @@ done
 [ -n "$STAGING" ] || { gcloud storage buckets describe "gs://$BACKUP_BUCKET" >/dev/null 2>&1 || {
   gcloud storage buckets create "gs://$BACKUP_BUCKET" --project "$PROJECT" --location "$REGION" --uniform-bucket-level-access
   # a real file: gcloud storage can't read a process substitution (<(...))
-  lc=$(mktemp); echo '{"rule":[{"action":{"type":"Delete"},"condition":{"age":30}}]}' > "$lc"
+  lc=$(mktemp); echo '{"rule":[{"action":{"type":"Delete"},"condition":{"age":14}}]}' > "$lc"
   gcloud storage buckets update "gs://$BACKUP_BUCKET" --lifecycle-file="$lc"; rm -f "$lc"
 }
 # The VM may add backups and read them (to restore), not delete or overwrite them: someone who took
-# over the VM couldn't wipe the backups too. Only the 30-day lifecycle rule deletes them.
+# over the VM couldn't wipe the backups too. Only the 14-day lifecycle rule deletes them.
 for role in roles/storage.objectCreator roles/storage.objectViewer; do
   gcloud storage buckets add-iam-policy-binding "gs://$BACKUP_BUCKET" --member "serviceAccount:$SA@$PROJECT.iam.gserviceaccount.com" --role "$role" >/dev/null
 done
