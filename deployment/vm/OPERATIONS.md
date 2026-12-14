@@ -157,6 +157,21 @@ everything. The old disk is left detached and untouched as the way back. Dec 202
 5. Memory: `docker stats --no-stream`. The VM has 8 GB; the apps peaked at 1.6 GB in load tests, and Postgres uses the rest as cache.
 6. The VM itself: GCE restarts it after a crash, and everything comes back by itself at boot
    (`journalctl -t classic-startup` shows the boot setup, `journalctl -u classic` the start).
+7. A slow or stuck query: in psql, `SELECT pid, now() - query_start AS running, left(query, 100)
+   FROM pg_stat_activity WHERE state <> 'idle' ORDER BY 2 DESC;`, then
+   `SELECT pg_cancel_backend(<pid>);` (or `pg_terminate_backend` if cancelling doesn't work).
+8. One canvas overloading things:
+   - A queue worker: block it with `INSERT INTO scheduling_rules (rule_type, canvas_id,
+     handler_name, event_space) VALUES ('block', (SELECT id FROM canvases WHERE name =
+     'user-canvas'), '<worker name>', 'WORKER');`. Its events wait until the row is deleted.
+     Unlike 'pause', the user can't undo a block from the editor.
+   - A cron or HTTP handler (scheduling rules don't cover these): open the canvas in the editor
+     and wrap the handler's code in `if false`, with a comment saying who changed it and why.
+   - Either way, email the user.
+9. Some of darklang.com's own services are canvases on Classic, reached through custom domains:
+   sign-up (`accounts.darklang.com`, canvas `ops-adduser`), login (`login.darklang.com`) and the
+   editor's presence (`editor.darklang.com`, canvas `dark-editor`). If one of those breaks, check
+   its canvas like any other.
 
 ## Downtime
 
