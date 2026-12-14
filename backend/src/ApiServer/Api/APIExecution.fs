@@ -43,10 +43,6 @@ module FunctionV1 =
       t.next "execute-function"
       let fnname = p.fnname |> PTParser.FQFnName.parse |> PT2RT.FQFnName.toRT
 
-      let! rootTLID = LibBackend.TraceCloudStorage.rootTLIDFor c.meta.id traceID
-      // If this is a pre-cloud-storage trace, there won't be a rootTLID
-      let rootTLID = Option.defaultValue p.tlid rootTLID
-
       let! (result, traceResults) =
         RealExe.reexecuteFunction
           c.meta
@@ -54,7 +50,7 @@ module FunctionV1 =
           p.tlid
           p.caller_id
           traceID
-          rootTLID
+          p.tlid
           fnname
           args
 

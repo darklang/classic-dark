@@ -47,7 +47,7 @@ if [[ -e state/standby ]]; then
   "${C[@]}" up -d --no-deps --remove-orphans postgres "${edge[@]}"
   echo "standby: only postgres ${edge[*]} running"
 elif [[ -e state/no-edge ]]; then
-  # everything except the edge (on staging that includes compose.staging.yml's emulators)
+  # everything except the edge (on staging that includes compose.staging.yml's emulator)
   mapfile -t services < <("${C[@]}" config --services | grep -vxE 'caddy|domaincheck')
   "${C[@]}" up -d --remove-orphans "${services[@]}"
 else

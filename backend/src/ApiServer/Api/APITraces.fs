@@ -41,24 +41,13 @@ module TraceDataV1 =
       t.next "load-trace"
       let handler = c.handlers |> Map.get p.tlid
 
-      // There won't be a rootTLID for pre-cloud-storage traces
-      let! rootTLID = LibBackend.TraceCloudStorage.rootTLIDFor c.meta.id traceID
-
       let! trace =
-        match rootTLID with
-        | Some rootTLID ->
-          LibBackend.TraceCloudStorage.getTraceData
-            c.meta.id
-            rootTLID
-            (AT.TraceID.fromUUID p.traceID)
-          |> Task.map Some
+        match handler with
+        | Some h -> Traces.handlerTrace c.meta.id traceID h |> Task.map Some
         | None ->
-          match handler with
-          | Some h -> Traces.handlerTrace c.meta.id traceID h |> Task.map Some
-          | None ->
-            match c.userFunctions |> Map.get p.tlid with
-            | Some u -> Traces.userfnTrace c.meta.id traceID u |> Task.map Some
-            | None -> Task.FromResult None
+          match c.userFunctions |> Map.get p.tlid with
+          | Some u -> Traces.userfnTrace c.meta.id traceID u |> Task.map Some
+          | None -> Task.FromResult None
 
       t.next "write-api"
       let (trace : Option<Types.Response.Trace>) =
@@ -117,14 +106,9 @@ module AllTraces =
         |> Task.flatten
         |> Task.map List.concat
 
-      t.next "fetch-storage-traces"
-      let tlids = Map.keys c.userFunctions @ Map.keys c.handlers
-      let! storageTraces =
-        LibBackend.TraceCloudStorage.listMostRecentTraceIDsForTLIDs c.meta.id tlids
-
       t.next "write-api"
       let traces =
-        (storageTraces @ hTraces @ ufTraces)
+        (hTraces @ ufTraces)
         |> List.map (fun (k, traceID) -> (k, AT.TraceID.toUUID traceID))
       return { traces = traces }
     }

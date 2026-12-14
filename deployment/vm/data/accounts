@@ -189,7 +189,6 @@ END \$\$;
 DELETE FROM function_results_v3 WHERE canvas_id IN (SELECT id FROM ac);
 DELETE FROM function_arguments  WHERE canvas_id IN (SELECT id FROM ac);
 DELETE FROM stored_events_v2    WHERE canvas_id IN (SELECT id FROM ac);
-DELETE FROM traces_v0           WHERE canvas_id IN (SELECT id FROM ac);
 DELETE FROM cron_records        WHERE canvas_id IN (SELECT id FROM ac);
 DELETE FROM events_v2           WHERE canvas_id IN (SELECT id FROM ac);
 DELETE FROM op_ctrs             WHERE canvas_id IN (SELECT id FROM ac);

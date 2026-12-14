@@ -23,7 +23,6 @@ and `backend/src/LibBackend/Config.fs` list them all). Production's non-secret v
 | `DARK_CONFIG_APISERVER_HOST`, `_BWDSERVER_HOST`, `_COOKIE_DOMAIN`, `_APISERVER_STATIC_HOST` | the public hostnames |
 | `DARK_CONFIG_DB_*` | database name, pool size (user and password are secrets) |
 | `DARK_CONFIG_QUEUE_PUBSUB_*` | the Pub/Sub topic and subscription that wake the queueworker |
-| `DARK_CONFIG_TRACE_STORAGE_*` | the `dark-traces` bucket |
 | `DARK_CONFIG_PUSHER_SERVER_HOST`, `_PUSHER_BROWSER_URL`, `_PUSHER_APP_ID` | where live updates go (Soketi) |
 | `DARK_CONFIG_LAUNCHDARKLY_FLAGS_FILE` | the flags file (below) |
 | `DARK_CONFIG_HTTPCLIENT_TUNNEL_PROXY_URL` | tunnel2, the proxy for user code's HTTP calls |

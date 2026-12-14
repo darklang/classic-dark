@@ -29,13 +29,11 @@ module TraceSamplingRule =
     | SampleAll
     | SampleOneIn of int
     | SampleAllWithTelemetry
-    | SampleAllToCloudStorage
 
   let parseRule (ruleString : string) : Result<T, string> =
     match ruleString with
     | "sample-none" -> Ok SampleNone
     | "sample-all" -> Ok SampleAll
-    | "sample-all-to-cloud-storage" -> Ok SampleAllToCloudStorage
     | "sample-all-with-telemetry" -> Ok SampleAllWithTelemetry
     | _ ->
       try
@@ -70,14 +68,12 @@ module TracingConfig =
     | DoTrace
     | DontTrace
     | TraceWithTelemetry
-    | TraceToCloudStorage
 
   let fromRule (rule : TraceSamplingRule.T) (traceID : AT.TraceID.T) : T =
     match rule with
     | TraceSamplingRule.SampleAll -> DoTrace
     | TraceSamplingRule.SampleNone -> DontTrace
     | TraceSamplingRule.SampleAllWithTelemetry -> TraceWithTelemetry
-    | TraceSamplingRule.SampleAllToCloudStorage -> TraceToCloudStorage
     | TraceSamplingRule.SampleOneIn freq ->
       // Use the traceID as an existing source of entropy.
       let random =
@@ -95,7 +91,6 @@ module TracingConfig =
   let shouldTrace (config : T) =
     match config with
     | DoTrace
-    | TraceToCloudStorage
     | TraceWithTelemetry -> true
     | DontTrace -> false
 
@@ -176,50 +171,6 @@ let createStandardTracer (canvasID : CanvasID) (traceID : AT.TraceID.T) : T =
               TraceFunctionResults.storeMany canvasID traceID results.functionResults
           })) }
 
-let createCloudStorageTracer
-  (canvasID : CanvasID)
-  (rootTLID : tlid)
-  (traceID : AT.TraceID.T)
-  : T =
-  // Any real execution needs to track the touched TLIDs in order to send traces to pusher
-  let touchedTLIDs, traceTLIDFn = Exe.traceTLIDs ()
-  let results = { TraceResults.empty () with tlids = touchedTLIDs }
-  let mutable storedInput : (string * RT.Dval) = ("", RT.DNull)
-  { enabled = true
-    results = results
-    executionTracing =
-      { Exe.noTracing RT.Real with
-          storeFnResult =
-            (fun (tlid, name, id) args result ->
-              let hash =
-                args
-                |> DvalReprInternalHash.hash DvalReprInternalHash.currentHashVersion
-              Dictionary.add
-                (tlid, name, id, hash)
-                (result, NodaTime.Instant.now ())
-                results.functionResults)
-          storeFnArguments =
-            (fun tlid args ->
-              ResizeArray.append
-                (tlid, args, NodaTime.Instant.now ())
-                results.functionArguments)
-          traceTLID = traceTLIDFn }
-    storeTraceResults =
-      fun () ->
-        LibService.FireAndForget.fireAndForgetTask
-          "store-to-cloud-storage"
-          (fun () ->
-            TraceCloudStorage.storeToCloudStorage
-              canvasID
-              rootTLID
-              traceID
-              (HashSet.toList touchedTLIDs)
-              [ storedInput ]
-              results.functionArguments
-              results.functionResults)
-    storeTraceInput = fun _ name input -> storedInput <- (name, input) }
-
-
 let createTelemetryTracer (canvasID : CanvasID) (traceID : AT.TraceID.T) : T =
   let result = createStandardTracer canvasID traceID
   let standardTracing = result.executionTracing
@@ -271,8 +222,6 @@ let create (c : Canvas.Meta) (rootTLID : tlid) (traceID : AT.TraceID.T) : T =
   | TracingConfig.DoTrace -> createStandardTracer c.id traceID
   | TracingConfig.TraceWithTelemetry -> createTelemetryTracer c.id traceID
   | TracingConfig.DontTrace -> createNonTracer c.id traceID
-  | TracingConfig.TraceToCloudStorage ->
-    createCloudStorageTracer c.id rootTLID traceID
 
 module Test =
   let saveTraceResult
