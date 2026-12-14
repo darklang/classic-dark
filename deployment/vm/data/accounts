@@ -15,8 +15,12 @@
 #   data/accounts restore <username|file.sql.gz>  load an archive back, in one transaction (fetched
 #                                      from the bucket if it isn't here). Refuses if the username, a
 #                                      canvas name or a domain is taken.
-#   data/accounts batch <N> [--delete]  archive + verify + upload (+ delete) the N least recently
-#                                      used inactive accounts that have no archive yet.
+#   data/accounts batch <N> [--delete] [<k>/<n>]  archive + verify + upload (+ delete) the N least
+#                                      recently used inactive accounts that have no archive yet.
+#                                      With k/n, only share k of n (run n of these in parallel).
+#                                      Skips accounts whose static asset deploys cross accounts
+#                                      (uploaded to someone else's canvas, or by someone else to
+#                                      theirs): an archive of one alone couldn't be restored.
 #
 # An archive holds the account and everything it owns: canvases, code (toplevel_oplists), datastores
 # (user_data), secrets, custom domains, static asset deploys, scheduling rules, op counters, queued
@@ -37,8 +41,14 @@ meta() { curl -fsS -H Metadata-Flavor:Google "http://metadata.google.internal/co
 bucket() { echo "gs://dark-$(meta name)-account-archives"; }
 mget() { python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2]) or '')" "$DIR/$1.json" "$2"; }
 mset() { python3 -c "import json,sys; f=sys.argv[1]; m=json.load(open(f)); m[sys.argv[2]]=sys.argv[3]; json.dump(m, open(f,'w'), indent=1)" "$DIR/$1.json" "$2" "$3"; }
+# Cloud Storage through its JSON API with the VM's token: gcloud takes ~2 s to start, per call
+token() { curl -fsS -H Metadata-Flavor:Google "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token" | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])'; }
+gs_split() { local p=${1#gs://}; B=${p%%/*}; O=${p#*/}; }   # gs://bucket/object -> $B $O (object names here are [a-z0-9_.-])
+# upload, never replacing an object that exists (ifGenerationMatch=0; the VM couldn't replace it anyway)
+gs_put() { gs_split "$2"; curl -sS -o /dev/null -X POST -H "Authorization: Bearer $(token)" --data-binary @"$1" \
+  "https://storage.googleapis.com/upload/storage/v1/b/$B/o?uploadType=media&ifGenerationMatch=0&name=$O"; }
 # the remote file's sha256, read back from the bucket (not the bucket's own metadata)
-remote_sha() { gcloud storage cat "$1" 2>/dev/null | sha256sum | cut -d' ' -f1; }
+remote_sha() { gs_split "$1"; curl -fsS -H "Authorization: Bearer $(token)" "https://storage.googleapis.com/storage/v1/b/$B/o/$O?alt=media" 2>/dev/null | sha256sum | cut -d' ' -f1; }
 psql_db() { "${C[@]}" exec -T postgres sh -c 'db=$1; shift; psql -U "$POSTGRES_USER" -d "$db" -v ON_ERROR_STOP=1 -qtA "$@"' sh "$@"; }
 main_db() { "${C[@]}" exec -T postgres sh -c 'echo "$POSTGRES_DB"'; }
 DB=$(main_db)
@@ -63,6 +73,15 @@ TABLES=(
 # cron_records: only each cron's latest run (CronChecker reads that to schedule the next)
 CRON_SELECT="SELECT DISTINCT ON (canvas_id, tlid) * FROM cron_records WHERE canvas_id IN (SELECT id FROM ac) ORDER BY canvas_id, tlid, id DESC"
 
+# each table's column list, read once per run
+declare -A COLS=([_]=)
+columns() {
+  if [[ ${#COLS[@]} -le 1 ]]; then
+    while IFS='|' read -r t c; do COLS[$t]=$c; done < <(psql_db "$DB" -F'|' <<<"SELECT table_name, string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema='public' GROUP BY 1")
+  fi
+  echo "${COLS[$1]-}"
+}
+
 valid_user() { [[ $1 =~ ^[a-z0-9_-]+$ ]] || { echo "bad username: $1" >&2; exit 2; }; }
 account_id() { psql_db "$DB" -v u="$1" <<<"SELECT id FROM accounts WHERE username = :'u'"; }
 prelude() { echo "CREATE TEMP TABLE ac AS SELECT id, name FROM canvases WHERE account_id = '$1';"; }
@@ -78,6 +97,7 @@ cmd_archive() {
   local u=$1 a out; valid_user "$u"; a=$(account_id "$u")
   [[ -n $a ]] || { echo "no account $u" >&2; exit 1; }
   out=$DIR/$u.sql.gz
+  columns accounts >/dev/null   # fill the column cache here, not in the subshell below
   {
     echo "-- Dark Classic account archive: $u ($a), made $(date -u +%FT%TZ) by data/accounts archive"
     echo "-- Load with: psql -1 -v ON_ERROR_STOP=1 -f <this file> (data/accounts restore does this)"
@@ -86,12 +106,12 @@ cmd_archive() {
 BEGIN ISOLATION LEVEL REPEATABLE READ;   -- one consistent snapshot (it only reads; the temp table is per session)
 $(prelude "$a")
 $(for e in "${TABLES[@]}"; do t=${e%%|*}; w=${e#*|}; w=${w//:\'a\'/\'$a\'}
-  cols=$(psql_db "$DB" <<<"SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema='public' AND table_name='$t'")
+  cols=$(columns "$t")
   printf '%s\n' "\\echo 'COPY $t ($cols) FROM stdin;'"
   echo "COPY (SELECT $cols FROM $t WHERE $w) TO STDOUT;"
   printf '%s\n' "\\echo '\\\\.'"
 done
-cols=$(psql_db "$DB" <<<"SELECT string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema='public' AND table_name='cron_records'")
+cols=$(columns cron_records)
 printf '%s\n' "\\echo 'COPY cron_records ($cols) FROM stdin;'"
 echo "COPY (SELECT $cols FROM ($CRON_SELECT) x) TO STDOUT;"
 printf '%s\n' "\\echo '\\\\.'")
@@ -144,11 +164,10 @@ cmd_upload() {
   [[ -f $DIR/$u.json && -f $DIR/$u.sql.gz ]] || { echo "no archive for $u" >&2; exit 1; }
   [[ $(mget "$u" verified) == True ]] || { echo "archive of $u isn't verified: run verify first" >&2; exit 1; }
   b="$(bucket)/$u"; sha=$(mget "$u" sha256)
-  # --no-clobber: an archive already there is never replaced (the VM couldn't anyway)
-  gcloud storage cp --no-clobber "$DIR/$u.sql.gz" "$b.sql.gz" >/dev/null 2>&1 || true
+  gs_put "$DIR/$u.sql.gz" "$b.sql.gz" || true
   [[ $(remote_sha "$b.sql.gz") == "$sha" ]] || { echo "upload of $u: the bucket's copy doesn't match (checksum)" >&2; exit 1; }
   mset "$u" uploaded "$b.sql.gz"
-  gcloud storage cp --no-clobber "$DIR/$u.json" "$b.json" >/dev/null 2>&1 || true
+  gs_put "$DIR/$u.json" "$b.json" || true
   echo "uploaded $u: $b.sql.gz (checksum matches)"
 }
 
@@ -233,15 +252,18 @@ SQL
 }
 
 cmd_batch() {
-  local n=$1 del=${2:-}
-  [[ $n =~ ^[0-9]+$ ]] || { echo "usage: $0 batch <N> [--delete]" >&2; exit 2; }
+  local n=$1 del=${2:-} shard=${3:-0/1}
+  [[ $n =~ ^[0-9]+$ && $shard =~ ^([0-9]+)/([0-9]+)$ ]] || { echo "usage: $0 batch <N> [--delete] [<k>/<n>]" >&2; exit 2; }
   # least recently changed first; never kept accounts, never ones with a custom domain
-  psql_db "$DB" -v n="$n" <<'SQL' | while read -r u; do
+  psql_db "$DB" -v n="$n" -v k="${BASH_REMATCH[1]}" -v m="${BASH_REMATCH[2]}" <<'SQL' | while read -r u; do
 SELECT a.username FROM accounts a
 WHERE NOT coalesce(a.keep_active, false)
   AND NOT EXISTS (SELECT 1 FROM canvases c WHERE c.account_id = a.id AND coalesce(c.keep_active, false))
   AND NOT EXISTS (SELECT 1 FROM canvases c JOIN custom_domains d ON d.canvas = c.name WHERE c.account_id = a.id)
   AND a.username ~ '^[a-z0-9_-]+$'
+  AND NOT EXISTS (SELECT 1 FROM static_asset_deploys s JOIN canvases c ON c.id = s.canvas_id
+                  WHERE (c.account_id = a.id OR s.uploaded_by_account_id = a.id) AND s.uploaded_by_account_id <> c.account_id)
+  AND abs(hashtext(a.username)) % :m = :k
 ORDER BY greatest(a.updated_at, (SELECT max(updated_at) FROM canvases c WHERE c.account_id = a.id)) NULLS FIRST
 LIMIT :n
 SQL
@@ -257,6 +279,6 @@ case ${1:-} in
   upload)  cmd_upload "${2:?username}" ;;
   delete)  cmd_delete "${2:?username}" ;;
   restore) cmd_restore "${2:?username or file}" ;;
-  batch)   cmd_batch "${2:?N}" "${3:-}" ;;
+  batch)   cmd_batch "${2:?N}" "${3:-}" "${4:-}" ;;
   *) sed -n '3,28p' "$0"; exit 2 ;;
 esac
