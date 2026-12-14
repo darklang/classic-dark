@@ -133,17 +133,9 @@ let serializationHealthCheckHosts =
 // Pusher
 // -------------------------
 
-let pusherID = string "DARK_CONFIG_PUSHER_APP_ID"
-
-let pusherKey = string "DARK_CONFIG_PUSHER_KEY"
-
-let pusherSecret = string "DARK_CONFIG_PUSHER_SECRET"
-
-let pusherCluster = string "DARK_CONFIG_PUSHER_CLUSTER"
-
-// Optional (unset = pusher.com, as before): a self-hosted Pusher-compatible server, such as
-// Soketi on the one-VM. Unset/empty/"none" means not configured, so existing deployments
-// don't need these.
+// The editor's live updates go through a self-hosted Pusher-compatible server (Soketi on
+// the one-VM). Unset/empty/"none" DARK_CONFIG_PUSHER_SERVER_HOST = live updates off: the
+// servers send nothing and the editor doesn't connect (dev, tests).
 let private optionalEnv (name : string) : string option =
   match System.Environment.GetEnvironmentVariable name with
   | null
@@ -156,6 +148,15 @@ let pusherServerHost = optionalEnv "DARK_CONFIG_PUSHER_SERVER_HOST"
 
 /// Where browsers connect, e.g. "wss://darklang.com/pusher" (path prefix allowed).
 let pusherBrowserUrl = optionalEnv "DARK_CONFIG_PUSHER_BROWSER_URL"
+
+type PusherSettings = { appID : string; key : string; secret : string }
+
+/// Read only when a server is configured, so dev and tests need none of these.
+let pusherSettings : Lazy<PusherSettings> =
+  lazy
+    { appID = string "DARK_CONFIG_PUSHER_APP_ID"
+      key = string "DARK_CONFIG_PUSHER_KEY"
+      secret = string "DARK_CONFIG_PUSHER_SECRET" }
 
 
 // -------------------------

@@ -1,4 +1,4 @@
-/// LaunchDarkly configuration (feature flags)
+/// Feature flags, through the LaunchDarkly SDK reading a local flags file (no LaunchDarkly account)
 module LibService.LaunchDarkly
 
 open FSharp.Control.Tasks
@@ -18,8 +18,8 @@ module Internal =
 
   let client =
     lazy
-      (match Config.launchDarklyFlagsFile, Config.launchDarklyApiKey with
-       | Some path, _ ->
+      (match Config.launchDarklyFlagsFile with
+       | Some path ->
          print $"Configuring LD from flags file {path}"
          let config =
            Configuration
@@ -36,18 +36,7 @@ module Internal =
              .Logging(Components.NoLogging)
              .Build()
          new LdClient(config)
-       | None, Some key ->
-         print "Configuring LD"
-         let config =
-           Configuration
-             .Builder(key)
-             .StartWaitTime(System.TimeSpan.FromSeconds(1.0))
-             .DiagnosticOptOut(false)
-             .Offline(false)
-             .Logging(Components.NoLogging)
-             .Build()
-         new LdClient(config)
-       | None, None ->
+       | None ->
          let config =
            Configuration
              .Builder("test")

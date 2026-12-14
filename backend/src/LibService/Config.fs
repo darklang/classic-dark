@@ -81,16 +81,12 @@ let croncheckerKubernetesPort = int "DARK_CONFIG_CRONCHECKER_KUBERNETES_PORT"
 let queueWorkerKubernetesPort = int "DARK_CONFIG_QUEUEWORKER_KUBERNETES_PORT"
 
 // --------------------
-// Launchdarkly
+// Feature flags
 // --------------------
 
-/// If none, use test values
-let launchDarklyApiKey = stringOption "DARK_CONFIG_LAUNCHDARKLY_SDK_API_KEY"
-
-/// Optional: read flags from this JSON file instead of LaunchDarkly's servers, re-read
-/// automatically when it changes (LaunchDarkly's file data source; same flag format as
-/// LaunchDarkly). Takes precedence over the API key. Unset/empty/"none" = not used, so
-/// existing deployments don't need it.
+/// Read flags from this JSON file, re-read automatically when it changes (the LaunchDarkly
+/// SDK's file data source, in LaunchDarkly's flag format; nothing talks to LaunchDarkly's
+/// servers). Unset/empty/"none" = no file: every flag has its default (tests set their own).
 let launchDarklyFlagsFile =
   match
     System.Environment.GetEnvironmentVariable "DARK_CONFIG_LAUNCHDARKLY_FLAGS_FILE"
