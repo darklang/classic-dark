@@ -43,26 +43,3 @@ resource "google_project_iam_member" "queue_pubsub_access_member_pubsub_subscrib
 }
 
 
-#####
-# Darklang classic trace storage
-#####
-resource "google_service_account" "traces_storage" {
-  account_id   = "traces-storage"
-  description  = "Cloud Storage permissions for traces"
-  display_name = "Traces Storage"
-  project      = local.project_name
-}
-
-resource "google_project_iam_member" "traces_storage_member_object_creator" {
-  role    = "roles/storage.objectCreator"
-  member  = "serviceAccount:${google_service_account.traces_storage.email}"
-  project = local.project_id
-}
-
-resource "google_project_iam_member" "traces_storage_member_object_viewer" {
-  role    = "roles/storage.objectViewer"
-  member  = "serviceAccount:${google_service_account.traces_storage.email}"
-  project = local.project_id
-}
-
-
