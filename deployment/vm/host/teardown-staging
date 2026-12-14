@@ -18,7 +18,7 @@ if g compute instances describe "$VM" --zone "$ZONE" >/dev/null 2>&1; then
     || { echo "$VM lacks metadata classic-staging=true: refusing" >&2; exit 1; }
 fi
 SA="$VM-vm@$PROJECT.iam.gserviceaccount.com"
-echo "Will delete: VM $VM, disk $VM-data, IP $VM-ip, service account $SA, $([[ ${KEEP_SECRETS:-1} == 0 ]] && echo "secrets $VM-*,")"
+echo "Will delete: VM $VM, disks $VM-data and $VM-data2 (whichever exist), IP $VM-ip, service account $SA, $([[ ${KEEP_SECRETS:-1} == 0 ]] && echo "secrets $VM-*,")"
 echo "firewall rules $VM-ssh-iap and $VM-deny-rest (whichever exist)."
 read -r -p "Type the VM name to confirm: " ok; [[ $ok == "$VM" ]] || { echo "not confirmed"; exit 1; }
 
@@ -26,7 +26,9 @@ if g compute instances describe "$VM" --zone "$ZONE" >/dev/null 2>&1; then
   g compute instances update "$VM" --zone "$ZONE" --no-deletion-protection
   g compute instances delete "$VM" --zone "$ZONE" --quiet
 fi
-g compute disks describe "$VM-data" --zone "$ZONE" >/dev/null 2>&1 && g compute disks delete "$VM-data" --zone "$ZONE" --quiet
+for d in "$VM-data" "$VM-data2"; do
+  g compute disks describe "$d" --zone "$ZONE" >/dev/null 2>&1 && g compute disks delete "$d" --zone "$ZONE" --quiet
+done
 g compute addresses describe "$VM-ip" --region "$REGION" >/dev/null 2>&1 && g compute addresses delete "$VM-ip" --region "$REGION" --quiet
 for r in "$VM-ssh-iap" "$VM-deny-rest" "$VM-web"; do
   g compute firewall-rules describe "$r" >/dev/null 2>&1 && g compute firewall-rules delete "$r" --quiet

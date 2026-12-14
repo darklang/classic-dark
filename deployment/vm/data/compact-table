@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# Gives a trace table's disk space back after a big deletion: copies its remaining rows into a fresh
+# table and swaps it in. (Postgres reuses deleted rows' space but never shrinks the files; this is
+# what freed 135 GB after the Dec 2026 cleanup.)
+#
+#   data/compact-table function_results_v3|function_arguments|stored_events_v2
+#
+# Safe while everything runs. Rows inserted during the copy are captured by a trigger together with
+# their transaction id; those the copy's snapshot already saw are dropped, the rest are added, so
+# nothing is lost or doubled. An UPDATE, DELETE or TRUNCATE on the table during the copy (data/gc,
+# say: don't run them together) cancels the swap and removes everything this added. The swap holds
+# an ACCESS EXCLUSIVE lock for well under a second (lock_timeout 3s, retried). The old table is kept
+# as <table>_old for you to check and DROP.
+set -euo pipefail
+cd "$(dirname "$0")/.." || exit 1
+T=${1:-}
+[[ $T =~ ^(function_results_v3|function_arguments|stored_events_v2)$ ]] || { echo "unknown table $T" >&2; exit 2; }
+q() { docker compose -p classic --env-file images.env exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -qtA -F"|"'; }
+log() { echo "$(date -u +%T) $T: $*"; }
+
+[[ $(q <<<"select count(*) from pg_class where relname in ('${T}_old', '${T}_new', '${T}_clog');") == 0 ]] || { log "leftover ${T}_old/_new/_clog exists; stopping"; exit 1; }
+
+swapped=0
+cleanup() {
+  if [[ $swapped == 0 ]]; then
+    log "not swapped; removing the trigger and the new tables"
+    q <<SQL || true
+SET lock_timeout = '10s';
+DROP TRIGGER IF EXISTS compact_capture ON $T;
+DROP TRIGGER IF EXISTS compact_capture_trunc ON $T;
+DROP TABLE IF EXISTS ${T}_new, ${T}_clog;
+DROP FUNCTION IF EXISTS compact_capture_${T}();
+DELETE FROM compact_meta WHERE t = '$T';
+DELETE FROM compact_dirty WHERE t = '$T';
+SQL
+  fi
+}
+trap cleanup EXIT
+
+log "prepare"
+q <<SQL
+CREATE TABLE IF NOT EXISTS compact_meta (t text PRIMARY KEY, snap txid_snapshot, n_at_swap bigint);
+CREATE TABLE IF NOT EXISTS compact_dirty (t text NOT NULL, op text NOT NULL, at timestamptz NOT NULL DEFAULT now());
+DELETE FROM compact_dirty WHERE t = '$T';
+DELETE FROM compact_meta WHERE t = '$T';
+CREATE TABLE ${T}_new (LIKE $T INCLUDING ALL);
+CREATE TABLE ${T}_clog (id bigserial PRIMARY KEY, xid bigint NOT NULL DEFAULT txid_current(), r $T NOT NULL);
+INSERT INTO compact_meta (t) VALUES ('$T');
+CREATE FUNCTION compact_capture_${T}() RETURNS trigger LANGUAGE plpgsql AS \$f\$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    INSERT INTO ${T}_clog (r) VALUES (NEW);
+  ELSE
+    INSERT INTO compact_dirty (t, op) VALUES ('$T', TG_OP);
+  END IF;
+  RETURN NULL;
+END \$f\$;
+SQL
+# taking the trigger's lock blocks writers briefly: keep it short and retry
+for i in $(seq 1 10); do
+  if q <<SQL
+SET lock_timeout = '3s';
+BEGIN;
+CREATE TRIGGER compact_capture AFTER INSERT OR UPDATE OR DELETE ON $T FOR EACH ROW EXECUTE FUNCTION compact_capture_${T}();
+CREATE TRIGGER compact_capture_trunc AFTER TRUNCATE ON $T FOR EACH STATEMENT EXECUTE FUNCTION compact_capture_${T}();
+COMMIT;
+SQL
+  then break; fi
+  [[ $i == 10 ]] && { log "could not add the trigger"; exit 1; }
+  sleep 5
+done
+log "trigger on; copying"
+
+# the snapshot is taken by the first statement of a REPEATABLE READ transaction and recorded with it
+q <<SQL
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+UPDATE compact_meta SET snap = txid_current_snapshot() WHERE t = '$T';
+INSERT INTO ${T}_new SELECT * FROM $T;
+COMMIT;
+SQL
+log "copied $(q <<<"select count(*) from ${T}_new;") rows"
+
+# move captured rows: ones the copy already has are dropped, the rest go into the new table
+move="WITH m AS (DELETE FROM ${T}_clog l USING compact_meta c WHERE c.t = '$T' RETURNING l.r, l.xid, c.snap)
+      INSERT INTO ${T}_new SELECT (m.r).* FROM m WHERE NOT txid_visible_in_snapshot(m.xid, m.snap);"
+q <<<"$move"
+q <<<"SET lock_timeout = '10s'; ALTER TABLE ${T}_new ADD CONSTRAINT ${T}_new_canvas_id_fkey FOREIGN KEY (canvas_id) REFERENCES canvases(id) NOT VALID; ANALYZE ${T}_new;"
+log "caught up; swapping"
+
+for i in $(seq 1 10); do
+  t0=$(date +%s%N)
+  if q <<SQL
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '10s';
+LOCK TABLE $T IN ACCESS EXCLUSIVE MODE;
+$move
+DO \$d\$
+DECLARE i record; j text; n_old int; n_new int;
+BEGIN
+  IF EXISTS (SELECT 1 FROM compact_dirty WHERE t = '$T') THEN RAISE 'rows were updated or deleted during the copy'; END IF;
+  IF EXISTS (SELECT 1 FROM ${T}_clog) THEN RAISE 'captured rows left over'; END IF;
+  IF (SELECT row(relowner, relacl)::text FROM pg_class WHERE oid = '${T}_new'::regclass)
+     <> (SELECT row(relowner, relacl)::text FROM pg_class WHERE oid = '$T'::regclass) THEN RAISE 'owner/grants differ'; END IF;
+  SELECT count(*) INTO n_old FROM pg_index WHERE indrelid = '$T'::regclass;
+  SELECT count(*) INTO n_new FROM pg_index WHERE indrelid = '${T}_new'::regclass;
+  IF n_old <> n_new THEN RAISE 'index count differs'; END IF;
+  FOR i IN SELECT c.relname, regexp_replace(pg_get_indexdef(c.oid), '^.* USING ', '') AS def
+           FROM pg_index x JOIN pg_class c ON c.oid = x.indexrelid WHERE x.indrelid = '$T'::regclass LOOP
+    j := NULL;
+    SELECT c.relname INTO j FROM pg_index x JOIN pg_class c ON c.oid = x.indexrelid
+     WHERE x.indrelid = '${T}_new'::regclass AND regexp_replace(pg_get_indexdef(c.oid), '^.* USING ', '') = i.def;
+    IF j IS NULL THEN RAISE 'no matching index for %', i.relname; END IF;
+    EXECUTE format('ALTER INDEX %I RENAME TO %I', i.relname, left(i.relname, 59) || '_old');
+    EXECUTE format('ALTER INDEX %I RENAME TO %I', j, i.relname);
+  END LOOP;
+END \$d\$;
+UPDATE compact_meta SET n_at_swap = (SELECT count(*) FROM ${T}_new) WHERE t = '$T';
+DROP TRIGGER compact_capture ON $T;
+DROP TRIGGER compact_capture_trunc ON $T;
+ALTER TABLE $T RENAME CONSTRAINT ${T}_canvas_id_fkey TO ${T}_canvas_id_fkey_old;
+ALTER TABLE $T RENAME TO ${T}_old;
+ALTER TABLE ${T}_new RENAME CONSTRAINT ${T}_new_canvas_id_fkey TO ${T}_canvas_id_fkey;
+ALTER TABLE ${T}_new RENAME TO $T;
+COMMIT;
+SQL
+  then swapped=1; log "swapped on try $i; transaction took $(( ($(date +%s%N) - t0) / 1000000 )) ms (including psql startup)"; break; fi
+  [[ $(q <<<"select count(*) from compact_dirty where t = '$T';") == 0 ]] || { log "rows were updated/deleted during the copy; giving up"; exit 1; }
+  sleep 5
+done
+[[ $swapped == 1 ]] || { log "NOT swapped"; exit 1; }
+
+q <<SQL
+DROP FUNCTION compact_capture_${T}();
+DROP TABLE ${T}_clog;
+ALTER TABLE $T VALIDATE CONSTRAINT ${T}_canvas_id_fkey;
+SQL
+log "foreign key validated; checking"
+q <<SQL
+SELECT 'rows in old: ' || (SELECT count(*) FROM ${T}_old) || ', rows in new at the swap: ' || n_at_swap
+  || CASE WHEN (SELECT count(*) FROM ${T}_old) = n_at_swap THEN ' (match)' ELSE ' (MISMATCH)' END FROM compact_meta WHERE t = '$T';
+SELECT 'old rows missing from new (must be 0): ' || count(*) FROM (SELECT * FROM ${T}_old EXCEPT ALL SELECT * FROM $T) x;
+SELECT 'sizes: new ' || pg_size_pretty(pg_total_relation_size('$T')) || ', old ' || pg_size_pretty(pg_total_relation_size('${T}_old'));
+DELETE FROM compact_meta WHERE t = '$T';
+DELETE FROM compact_dirty WHERE t = '$T';
+SQL
+log "done"

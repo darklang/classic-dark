@@ -72,11 +72,12 @@ plain restart failed about 4%.
 | Standby on/off | `scripts/standby on` / `off`. In standby only Caddy, Postgres and domaincheck run, also across reboots and deploys: no crons, workers or apps. A new VM starts in standby; `off` when it becomes the live copy |
 | Log someone in without a password | `dc exec exechost ./app/ExecHost emergency-login <user>` (prints a cookie) |
 | Change a secret | `gcloud secrets versions add classic-secrets-env --data-file=<file>` (from your machine), then on the VM `google_metadata_script_runner startup` (re-fetches secrets and restarts) |
-| Grow the data disk | `gcloud compute disks resize classic-data --size <GB> --zone us-west1-a`, then on the VM `resize2fs /dev/disk/by-id/google-classic-data`. Online, no downtime |
+| Grow the data disk | `gcloud compute disks resize classic-data2 --size <GB> --zone us-west1-a`, then on the VM `resize2fs /dev/disk/by-id/google-classic-data`. Online, no downtime |
+| Move to a different (e.g. smaller) disk | `host/move-disk` (below). A few minutes down |
 
 ## Backups and restore
 
-- **Disk snapshots**: daily, kept 7 days (`classic-daily-snapshots` policy on `classic-data`).
+- **Disk snapshots**: daily, kept 7 days (`classic-daily-snapshots` policy on the data disk, `classic-data2`).
 - **`pg_dump`**: nightly at 07:00 UTC (`classic-backup.timer` → `host/backup.sh`) to
   `gs://dark-classic-db-backups`, kept 30 days. After each one the VM pings the heartbeat (below).
   The VM can add and read backups but not delete or overwrite them; only the 30-day rule deletes
@@ -93,12 +94,12 @@ dc up -d && scripts/maintenance off
 ```
 
 **Restore from a snapshot** (also how to recover from a broken VM): create a disk from the
-snapshot, stop the VM, detach `classic-data`, attach the new disk with device name
+snapshot, stop the VM, detach `classic-data2`, attach the new disk with device name
 `classic-data`, start the VM. It mounts and starts everything at boot.
 
 **If the VM is gone entirely:** `host/provision.sh` recreates it, the IP, firewall rules and
-service account; it reuses the existing `classic-data` disk if it's still there (it's never
-auto-deleted), else create `classic-data` from the latest snapshot first.
+service account; it reuses the existing `classic-data2` disk if it's still there (it's never
+auto-deleted), else create `classic-data2` from the latest snapshot first.
 
 Test a restore now and then: a backup that's never been restored isn't proven. The easy way is
 a staging VM: `host/staging-load-backup` loads the latest backup into it (below).
@@ -121,6 +122,19 @@ data belonged to accounts that are no longer kept. Two tools keep it small:
   used N. The bucket is private and kept indefinitely; the VM can add and read files, not delete
   them (archives hold password hashes, emails and customers' secrets). The same file is what
   someone self-hosting loads (`psql -1 -f`).
+
+Deleting rows doesn't shrink files: Postgres reuses the space, but the disk stays as full. After a
+big deletion, **`data/compact-table <table>`** copies a trace table's remaining rows into a fresh
+table and swaps it in (a lock of well under a second; writes made during the copy are captured by
+a trigger; any update or delete during the copy cancels it and changes nothing). The old table is
+kept as `<table>_old` until you drop it. Used Dec 2026 on the three trace tables (135 GB → 0.6 GB).
+
+**Moving to a smaller disk** (`host/move-disk`, from your machine): `prep` creates the new disk,
+attaches it beside the old one and copies everything while the site runs; `switch-live` copies again,
+stops the stack and Docker, copies what changed (recopying in full anything changed since the
+previous pass), checks that no file differs, then swaps the disks on the running VM and starts
+everything. The old disk is left detached and untouched as the way back. Dec 2026, 400 → 100 GB:
+~50 s down on staging, ~4 min on production.
 
 ## Alerts
 
@@ -175,13 +189,14 @@ deliberately closed off, because it holds a copy of real data:
 Bring one up:
 1. `VM=classic-staging STAGING=1 host/provision.sh` (secrets from local files the first time; see
    the script). It sets itself up at first boot and stays in standby.
-2. On it: `systemd-run --unit staging-load --collect host/staging-load-backup` (a few hours).
+2. On it: `systemd-run --unit staging-load --collect host/staging-load-backup` (minutes for today's
+   ~35 GB database; it was hours before the Dec 2026 cleanup).
    It loads production's latest nightly backup, then disables every cron and empties the queue,
    so customers' crons and queued events never run twice. `TEST_CANVAS=<name>` exempts one
    canvas of our own.
 3. `scripts/standby off` once you've looked.
 
-Delete it with `host/teardown-staging`: the VM, its disk, IP, service account (and with it, its
+Delete it with `host/teardown-staging`: the VM, its disks, IP, service account (and with it, its
 read access to the backups and its secrets) and firewall rules. Its secrets stay in Secret Manager
 so the next `provision.sh` needs no local files. It refuses anything not named and marked as
 staging.

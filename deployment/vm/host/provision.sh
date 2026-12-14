@@ -9,8 +9,8 @@ ZONE=us-west1-a            # same zone as Cloud SQL dark-west, for the dump/rest
 VM=${VM:-classic}          # VM=classic-staging STAGING=1 for the staging copy (its own secrets)
 STAGING=${STAGING:-}       # 1: no web access, no Caddy, no snapshots or backups (fewer copies of the data)
 MACHINE=${MACHINE:-e2-standard-2}  # 2 vCPU / 8 GB. MACHINE=e2-standard-8 for the cutover's initial copy (resize back after). e2-medium (4 GB) is too tight with Postgres + 4 .NET apps.
-DATA_DISK="$VM-data"
-DATA_GB=400                # full copy, nothing dropped (~240 GB used today); resize up later is online
+DATA_DISK=${DATA_DISK:-$VM-data2}  # was $VM-data (400 GB) until the move to a smaller disk (host/move-disk)
+DATA_GB=${DATA_GB:-100}    # ~35 GB used after the cleanup; growing later is online (OPERATIONS.md)
 IP_NAME="$VM-ip"
 SA="$VM-vm"                # per-VM service account: logs, metrics, images, its own secrets and backups
 BACKUP_BUCKET="dark-$VM-db-backups"

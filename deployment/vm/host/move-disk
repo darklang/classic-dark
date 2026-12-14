@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Move a VM's data disk to a new one (e.g. smaller: a disk can't shrink in place). Run from your
+# machine, like provision.sh.
+#
+#   VM=classic OLD=classic-data2 NEW=classic-data3 SIZE=100 host/move-disk prep|status|switch-live
+#
+# prep         create NEW (pd-balanced; production gets the daily snapshot policy), attach it as
+#              device classic-data-new, format it, and copy /mnt/classic onto it while everything
+#              runs. Takes ~10 min for ~35 GB. `status` shows when it's done.
+# switch-live  copy again (live), then stop the stack and Docker, copy what changed, recopy in full
+#              every file changed since the previous pass, check that no file differs, unmount
+#              both, detach both, attach NEW as device classic-data (what the VM mounts at boot),
+#              mount it and start everything. The VM keeps running. Any failure before the old disk
+#              is unmounted restarts the site on the old disk. Down ~1-4 min.
+# OLD stays detached and untouched: to go back, stop the stack, unmount, detach NEW, attach OLD
+# with device name classic-data, mount, start. Delete OLD (and its snapshots, which outlive it)
+# once you're sure. Then set DATA_DISK in provision.sh to NEW.
+set -euo pipefail
+: "${VM:?}" "${OLD:?}" "${NEW:?}" "${SIZE:=100}"
+PROJECT=balmy-ground-195100 ZONE=us-west1-a
+g() { gcloud --project "$PROJECT" "$@"; }
+log() { echo "$(date -u +%T) $*"; }
+onvm() { g compute ssh "$VM" --zone "$ZONE" --tunnel-through-iap --quiet --command 'sudo bash -s'; }
+
+case "${1:-}" in
+prep)
+  if ! g compute disks describe "$NEW" --zone "$ZONE" >/dev/null 2>&1; then
+    snap=(); [[ $VM == classic ]] && snap=(--resource-policies classic-daily-snapshots)
+    g compute disks create "$NEW" --zone "$ZONE" --size "${SIZE}GB" --type pd-balanced "${snap[@]}" --quiet
+    log "created $NEW (${SIZE} GB)"
+  fi
+  if ! grep -q "/$NEW$" <<<"$(g compute instances describe "$VM" --zone "$ZONE" --format="value(disks[].source)")"; then
+    g compute instances attach-disk "$VM" --zone "$ZONE" --disk "$NEW" --device-name classic-data-new --quiet
+    log "attached $NEW as classic-data-new"
+  fi
+  onvm <<'EOF'
+set -euo pipefail
+NEWDEV=/dev/disk/by-id/google-classic-data-new
+for i in $(seq 1 30); do [[ -e $NEWDEV ]] && break; sleep 1; done
+[[ $(readlink -f $NEWDEV) != $(findmnt -no SOURCE /mnt/classic) ]] || { echo "new device is the mounted data disk?!"; exit 1; }
+command -v rsync >/dev/null || { apt-get install -y -qq rsync >/dev/null && echo "installed rsync"; }
+blkid $NEWDEV >/dev/null 2>&1 || { mkfs.ext4 -q -m 0 -E lazy_itable_init=0,lazy_journal_init=0 $NEWDEV && echo "formatted"; }
+mkdir -p /mnt/new; mountpoint -q /mnt/new || mount -o discard $NEWDEV /mnt/new
+systemctl reset-failed md-copy 2>/dev/null || true
+touch -d '-10 seconds' /var/lib/md-mark1   # every file changed after this is recopied in full later
+systemd-run --unit md-copy --collect bash -c 'rsync -aHAXS --numeric-ids --delete /mnt/classic/ /mnt/new/ > /var/log/md-copy.log 2>&1; echo "rc=$?" >> /var/log/md-copy.log'
+echo "first copy started (live)"
+EOF
+  ;;
+status)
+  onvm <<'EOF'
+echo "copy unit: $(systemctl show -p ActiveState --value md-copy) $(tail -1 /var/log/md-copy.log 2>/dev/null)"
+df -h /mnt/classic /mnt/new 2>/dev/null | tail -n +2
+EOF
+  ;;
+switch-live)
+  # Same end state as switch, but the VM keeps running: disks are detached/attached live.
+  onvm <<'VMEOF'
+set -euo pipefail
+mountpoint -q /mnt/new || { echo "/mnt/new not mounted"; exit 1; }
+[[ $(systemctl show -p ActiveState --value md-copy) =~ ^(active|activating)$ ]] && { echo "first copy still running"; exit 1; }
+for u in classic-backup classic-gc; do [[ $(systemctl show -p ActiveState --value $u) =~ ^(active|activating)$ ]] && { echo "$u is running"; exit 1; }; done
+[[ -e /var/lib/md-mark1 ]] || { echo "no marker from the first copy"; exit 1; }
+# recopy in full (ignoring rsync's size+time check) every file whose inode changed since the marker
+force() { (cd /mnt/classic && find . -xdev -type f -cnewer "$1" -print0) | rsync -aHAXS -I --numeric-ids --from0 --files-from=- /mnt/classic/ /mnt/new/; }
+touch -d '-10 seconds' /var/lib/md-mark2
+rsync -aHAXS --numeric-ids --delete /mnt/classic/ /mnt/new/ || [[ $? == 24 ]]
+force /var/lib/md-mark1 || [[ $? == 24 ]]
+echo "second live copy done; recopied in full $(cd /mnt/classic && find . -xdev -type f -cnewer /var/lib/md-mark1 | wc -l) files changed since the first copy started"
+VMEOF
+  t0=$(date +%s)
+  log "stopping the stack and Docker; downtime starts"
+  onvm <<'VMEOF'
+set -Eeuo pipefail
+restart() { systemctl start docker classic; systemctl start classic-sampler 2>/dev/null || true; }
+# any failure before the old disk is unmounted: bring the site back on the old disk
+trap 'echo "failed; restarting on the old disk"; restart' ERR
+force() { (cd /mnt/classic && find . -xdev -type f -cnewer "$1" -print0) | rsync -aHAXS -I --numeric-ids --from0 --files-from=- /mnt/classic/ /mnt/new/; }
+systemctl stop classic.service
+systemctl stop classic-sampler.service 2>/dev/null || true
+systemctl stop docker.socket docker.service containerd.service
+rsync -aHAXS --numeric-ids --delete /mnt/classic/ /mnt/new/
+force /var/lib/md-mark2
+echo "final copy: recopied in full $(cd /mnt/classic && find . -xdev -type f -cnewer /var/lib/md-mark2 | wc -l) files changed since the second copy started"
+left=$(rsync -aHAXSn --numeric-ids --delete --itemize-changes /mnt/classic/ /mnt/new/ | grep -cv '^\.d' || true)
+echo "files still differing after the final copy: $left"
+[[ $left == 0 ]] || { echo "NOT switching; restarting on the old disk"; restart; exit 1; }
+sync
+umount /mnt/new
+if ! umount /mnt/classic; then echo "old disk busy: $(fuser -vm /mnt/classic 2>&1 | head -5)"; trap - ERR; restart; exit 1; fi
+trap - ERR
+echo "both unmounted"
+VMEOF
+  log "detaching both disks"
+  g compute instances detach-disk "$VM" --zone "$ZONE" --disk "$OLD" --quiet & p1=$!
+  g compute instances detach-disk "$VM" --zone "$ZONE" --disk "$NEW" --quiet & p2=$!
+  wait $p1; wait $p2
+  g compute instances attach-disk "$VM" --zone "$ZONE" --disk "$NEW" --device-name classic-data --quiet
+  log "attached $NEW as classic-data ($OLD detached and kept); mounting and starting"
+  onvm <<'VMEOF'
+set -euo pipefail
+for _ in $(seq 1 30); do [[ -e /dev/disk/by-id/google-classic-data ]] && break; sleep 1; done
+mount /mnt/classic
+findmnt -no SOURCE,SIZE /mnt/classic
+systemctl start docker classic
+systemctl start classic-sampler 2>/dev/null || true
+echo "classic: $(systemctl show -p ActiveState --value classic)"
+docker ps --format '{{.Names}} {{.Status}}' | sort
+VMEOF
+  log "stack started; down for $(( $(date +%s) - t0 ))s"
+  ;;
+*) echo "usage: VM=… OLD=… NEW=… [SIZE=100] $0 prep|status|switch-live" >&2; exit 2 ;;
+esac

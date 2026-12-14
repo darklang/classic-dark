@@ -71,7 +71,7 @@ certificates are requested (fine, but Let's Encrypt has rate limits).
 ## Postgres: `postgres/postgresql.conf`
 
 Sized for the 8 GB VM (`shared_buffers = 2GB`, etc.). Data lives in the `pgdata` volume,
-which in production is on the `classic-data` disk.
+which in production is on the data disk (`classic-data2`).
 
 ## The VM: `host/`
 
