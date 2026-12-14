@@ -66,10 +66,6 @@ DARK_CONFIG_HONEYCOMB_API_KEY=none
 DARK_CONFIG_HONEYCOMB_DATASET_NAME=none
 DARK_CONFIG_HONEYCOMB_API_ENDPOINT=none
 
-# Launchdarkly - https://app.launchdarkly.com/settings/projects/default/environments
-DARK_CONFIG_LAUNCHDARKLY_SDK_API_KEY=none
-DARK_CONFIG_LAUNCHDARKLY_CLIENT_SIDE_ID=62717e59de207a0d813c8337
-
 # Feature flag defaults
 DARK_CONFIG_TRACE_SAMPLING_RULE_DEFAULT=sample-all
 
@@ -99,13 +95,8 @@ DARK_CONFIG_HTTPCLIENT_TUNNEL_PROXY_URL=socks5://localhost:1080
 # Publicly accessible domain
 DARK_CONFIG_PUBLIC_DOMAIN=localhost
 
-# Pusher
-## This account is the dark-dev-account pusher account, username
-## ops@darklang.com, whose password is in the 1pw admin vault.
-DARK_CONFIG_PUSHER_APP_ID=1006124
-DARK_CONFIG_PUSHER_KEY=acd42e5073f0bad7e604
-DARK_CONFIG_PUSHER_SECRET=fcd318b907f67bbedb4f
-DARK_CONFIG_PUSHER_CLUSTER=us2
+# Live updates (Pusher protocol): off unless DARK_CONFIG_PUSHER_SERVER_HOST points at a
+# self-hosted server such as Soketi (see deployment/vm).
 
 # Heap analytics
 DARK_CONFIG_HEAPIO_ID=2080145903

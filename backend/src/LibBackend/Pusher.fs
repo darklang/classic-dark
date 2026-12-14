@@ -1,4 +1,4 @@
-/// Module supporting Pusher.com usage
+/// The editor's live updates, sent to a self-hosted Pusher-compatible server (Soketi)
 module LibBackend.Pusher
 
 open System.Threading.Tasks
@@ -10,31 +10,26 @@ open Tablecloth
 module AT = LibExecution.AnalysisTypes
 module FireAndForget = LibService.FireAndForget
 
-let pusherClient : Lazy<PusherServer.Pusher> =
-  lazy
-    (let options = PusherServer.PusherOptions()
-     options.Cluster <- Config.pusherCluster
-     options.Encrypted <- true
-     // Self-hosted (Soketi) instead of pusher.com. Set after Cluster, which sets HostName.
-     match Config.pusherServerHost with
-     | Some hostAndPort ->
-       let host, port =
-         match hostAndPort.Split ':' with
-         | [| h; p |] -> h, int p
-         | _ -> hostAndPort, 80
-       options.HostName <- host
-       options.Port <- port
-       options.Encrypted <- false
-     | None -> ()
-     // Use the raw serializer and expect everywhere to serialize appropriately
-     options.set_JsonSerializer (PusherServer.RawBodySerializer())
+let private makeClient (hostAndPort : string) : PusherServer.Pusher =
+  let settings = Config.pusherSettings.Force()
+  let host, port =
+    match hostAndPort.Split ':' with
+    | [| h; p |] -> h, int p
+    | _ -> hostAndPort, 80
+  let options = PusherServer.PusherOptions()
+  options.HostName <- host
+  options.Port <- port
+  options.Encrypted <- false // plain HTTP on the private network
+  // Use the raw serializer and expect everywhere to serialize appropriately
+  options.set_JsonSerializer (PusherServer.RawBodySerializer())
+  PusherServer.Pusher(settings.appID, settings.key, settings.secret, options)
 
-     PusherServer.Pusher(
-       Config.pusherID,
-       Config.pusherKey,
-       Config.pusherSecret,
-       options
-     ))
+/// None when no server is configured (live updates off)
+let pusherClient : Lazy<Option<PusherServer.Pusher>> =
+  lazy
+    (match Config.pusherServerHost with
+     | Some hostAndPort -> Some(makeClient hostAndPort)
+     | None -> None)
 
 type Event =
   | NewTrace of trace : AT.TraceID.T * tlids : List<tlid>
@@ -54,7 +49,7 @@ type PusherEventSerializer =
     Serialize : Event -> EventNameAndPayload }
 
 
-/// <summary>Send an event to Pusher.com.</summary>
+/// <summary>Send an event to the editor (no-op when live updates are off).</summary>
 ///
 /// <remarks>
 /// This is fired in the background, and does not take any time from the current thread.
@@ -63,7 +58,7 @@ type PusherEventSerializer =
 /// Payloads over 10240 bytes will not be sent. If there's a risk of a payload being
 /// over this size, include a 'fallback' event to process in such a case. This will
 /// probably result in some data being manually fetched/refreshed, rather than
-/// "pushing" the data via Pusher.com.
+/// "pushing" the data.
 /// </remarks>
 let push
   (eventSerializer : PusherEventSerializer)
@@ -77,13 +72,15 @@ let push
       let handleEvent (event : EventNameAndPayload) =
         task {
           // TODO: make channels private and end-to-end encrypted in order to add public canvases
-          let client = Lazy.force pusherClient
-          let channel = $"canvas_{canvasID}"
+          match Lazy.force pusherClient with
+          | None -> return ()
+          | Some client ->
+            let channel = $"canvas_{canvasID}"
 
-          let! (_ : PusherServer.ITriggerResult) =
-            client.TriggerAsync(channel, event.EventName, event.Payload)
+            let! (_ : PusherServer.ITriggerResult) =
+              client.TriggerAsync(channel, event.EventName, event.Payload)
 
-          return ()
+            return ()
         }
 
       let serialized = eventSerializer.Serialize event
@@ -100,12 +97,12 @@ let push
       else
         handleEvent serialized)
 
-type JsConfig = { enabled : bool; key : string; cluster : string }
-
 let jsConfigString =
   // CLEANUP use JSON serialization
-  let browserUrl =
-    match Config.pusherBrowserUrl with
-    | Some url -> $", browserUrl: '{url}'"
-    | None -> ""
-  $"{{enabled: true, key: '{Config.pusherKey}', cluster: '{Config.pusherCluster}'{browserUrl}}}"
+  // The editor's bundled pusher-js always dials ws-<cluster>.pusher.com; ui.html rewrites
+  // that to browserUrl, so the cluster name is only a placeholder.
+  match Config.pusherServerHost, Config.pusherBrowserUrl with
+  | Some _, Some url ->
+    let key = Config.pusherSettings.Force().key
+    $"{{enabled: true, key: '{key}', cluster: 'us2', browserUrl: '{url}'}}"
+  | _ -> "{enabled: false}"

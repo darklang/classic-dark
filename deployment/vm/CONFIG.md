@@ -50,8 +50,8 @@ first created; to change the database password later, change it in Postgres too 
 
 ## Feature flags: `flags/flags.json`
 
-Replaces LaunchDarkly, in LaunchDarkly's own file format, so the servers' flag code is
-unchanged. Production's file names customers' canvases (per-canvas overrides), so it isn't in
+Replaces LaunchDarkly (no account any more), in LaunchDarkly's own file format, read by the
+LaunchDarkly SDK offline. Without a file every flag has its default. Production's file names customers' canvases (per-canvas overrides), so it isn't in
 this public repo: it's the Secret Manager secret `classic-flags-json`, fetched at boot like the
 others. `flags/flags.example.json` shows the format and defaults. The servers watch the file and pick up changes within seconds.
 

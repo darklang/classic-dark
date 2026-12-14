@@ -179,7 +179,7 @@ networks:
     ipam: { config: [{ subnet: 172.30.1.0/24 }] }
   egress-tunnel:                                      # tunnel2 -> internet (filtered by host/firewall.sh)
     ipam: { config: [{ subnet: 172.30.2.0/24 }] }
-  egress-apps:                                        # apps -> SaaS (Honeycomb, Rollbar, LD, Pusher, GCS, Pub/Sub)
+  egress-apps:                                        # apps -> SaaS (Honeycomb, Rollbar, GCS, Pub/Sub)
     ipam: { config: [{ subnet: 172.30.3.0/24 }] }
   egress-edge:                                        # caddy -> ACME, Cloud DNS, GCS buckets
     ipam: { config: [{ subnet: 172.30.4.0/24 }] }
