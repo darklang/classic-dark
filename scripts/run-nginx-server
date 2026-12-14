@@ -24,7 +24,7 @@ setup() {
   sudo rm -Rf /etc/nginx-$name/
   sudo mkdir -p /etc/nginx-$name/conf.d
   sudo cp /home/dark/app/$config_file /etc/nginx-$name/nginx.conf
-  sudo cp /home/dark/app/$source/nginx.conf /etc/nginx-$name/conf.d/$name-nginx.conf
+  sudo cp /home/dark/app/$source /etc/nginx-$name/conf.d/$name-nginx.conf
 
   # Two log per server, in rundir
   sudo sed -i /etc/nginx-$name/nginx.conf -e "s/error\.log/$name-error.log/" -e "s/access\.log/$name-access.log/"
@@ -50,7 +50,7 @@ setup_test() {
   sudo rm -Rf /etc/nginx-test-$name/
   sudo mkdir -p /etc/nginx-test-$name/conf.d
   sudo cp /home/dark/app/$config_file /etc/nginx-test-$name/nginx.conf
-  sudo cp /home/dark/app/$source/nginx.conf /etc/nginx-test-$name/conf.d/test-$name-nginx.conf
+  sudo cp /home/dark/app/$source /etc/nginx-test-$name/conf.d/test-$name-nginx.conf
 
   # Two log per server, in rundir
   sudo sed -i /etc/nginx-test-$name/nginx.conf \
@@ -72,6 +72,6 @@ setup_test() {
 }
 
 sudo rm -f /etc/nginx/nginx.conf
-setup apiserver services/apiserver-deployment-darklang/ containers/base-fsharp-nginx.conf
-setup_test apiserver services/apiserver-deployment-darklang/ containers/base-fsharp-nginx.conf 9000 10020 9001 10021
+setup apiserver scripts/devcontainer/nginx/apiserver.conf scripts/devcontainer/nginx/base.conf
+setup_test apiserver scripts/devcontainer/nginx/apiserver.conf scripts/devcontainer/nginx/base.conf 9000 10020 9001 10021
 

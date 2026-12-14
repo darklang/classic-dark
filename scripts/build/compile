@@ -146,27 +146,6 @@ def terraform_validate():
   return result
 
 
-def shipit_validate(f):
-  start = time.time()
-  return run_backend(start, f"scripts/deployment/shipit validate {f}")
-
-
-def pip_install():
-  start = time.time()
-  return run_backend(start, f"pip3 install -r scripts/deployment/requirements.txt")
-
-
-def mypy_shipit():
-  start = time.time()
-  args = [
-      "--disallow-any-unimported", "--disallow-untyped-calls",
-      "--disallow-untyped-defs", "--no-implicit-optional", "--warn-redundant-casts",
-      "--warn-unused-ignores", "--warn-return-any"
-  ]
-  argstr = " ".join(args)
-  return run_backend(start, f"mypy {argstr} scripts/deployment/shipit")
-
-
 def circleci_validate():
   start = time.time()
   return run_backend(start, "circleci config validate")
@@ -323,8 +302,6 @@ class Should:
     self.copy_static = False
     self.copy_backend_static = False
     self.circleci_validate = False
-    self.pip_install = False
-    self.mypy_shipit = False
     self.test_nginx = False
     self.reload_browser = False
     self.reload_nginx_server = False
@@ -332,7 +309,6 @@ class Should:
     self.generate_etags = False
     self.shellcheck = []
     self.yamllint = []
-    self.shipit_validate = []
     self.terraform_validate = False
 
 
@@ -361,12 +337,6 @@ def execute(should):
 
   if should.circleci_validate:
     if not circleci_validate(): success = False
-
-  if should.pip_install:
-    if not pip_install(): success = False
-
-  if should.mypy_shipit:
-    if not mypy_shipit(): success = False
 
   if should.backend_quick_build:
     if not backend_quick_build(): success = False
@@ -435,10 +405,6 @@ def execute(should):
     if not all([yamllint(f) for f in should.yamllint]):
       success = False
 
-  if should.shipit_validate != []:
-    if not all([shipit_validate(f) for f in should.shipit_validate]):
-      success = False
-
   if should.terraform_validate:
     if not terraform_validate(): success = False
 
@@ -482,8 +448,7 @@ def mark(should, f):
     should.reload_nginx_server = True
     should.test_nginx = True
 
-  elif (("/containers/fsharp-nginx/" in f and ".conf" in f)
-        or ("/services/" in f and "nginx" in f and ".conf" in f)):
+  elif ("/scripts/devcontainer/nginx/" in f and ".conf" in f):
     should.reload_nginx_server = True
     should.test_nginx = True
 
@@ -521,17 +486,8 @@ def mark(should, f):
   elif (".circleci/config.yml" in f):
     should.circleci_validate = True
 
-  elif ("/services/" in f and "shipit.yaml" in f):
-    should.shipit_validate += [f]
-
   elif ("/tf/" in f and ".tf" in f):
     should.terraform_validate = True
-
-  elif ("/scripts/deployment/requirements.txt" in f):
-    should.pip_install = True
-
-  elif ("/scripts/deployment/shipit" in f):
-    should.mypy_shipit = True
 
   elif ("/scripts/" in f or ".sh" in f) and is_script(f):
     should.shellcheck += [f]
