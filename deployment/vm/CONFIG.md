@@ -38,7 +38,7 @@ Each VM has its own (`<vm>-…`), readable only by that VM's service account.
 
 | Secret | Becomes | Holds |
 |---|---|---|
-| `classic-secrets-env` | `env/secrets.env` | Rollbar, Honeycomb, Pub/Sub and trace-bucket credentials, Soketi's key and secret (as `DARK_CONFIG_PUSHER_*`), the database user and password (for Postgres, the servers and domaincheck). Template: `env/secrets.env.example` |
+| `classic-secrets-env` | `env/secrets.env` | Rollbar, Honeycomb and Pub/Sub credentials, Soketi's key and secret (as `DARK_CONFIG_PUSHER_*`), the database user and password (for Postgres, the servers and domaincheck). Template: `env/secrets.env.example` |
 | `classic-soketi-env` | `env/soketi.env` | Soketi's app id, key and secret (must match the `DARK_CONFIG_PUSHER_*` values). Template: `env/soketi.env.example` |
 | `classic-clouddns-dns01` | `secrets/clouddns-dns01.json` | the Cloud DNS service-account key Caddy uses for wildcard certificates |
 | `classic-flags-json` | `flags/flags.json` | feature flags (below) |

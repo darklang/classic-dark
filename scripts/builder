@@ -123,7 +123,6 @@ echo "Run the build"
 # https://docs.docker.com/engine/reference/run/#specify-an-init-process
 # for documentation of --init.
 # -p 5433:5432 to expose the postgres DB to outside the container
-# -p 2345:2345 to expose the cloud_sql_proxy to outside the container
 # -p 9000:9000 to expose the F# api server
 # -p 11001:11001 to expose the F# bwd server
 # -cap-add & -security-opt to attach a gdb/strace to .net code
@@ -148,7 +147,6 @@ docker run \
   -p 9000:9000 \
   -p 11001:11001 \
   -p 5433:5432 \
-  -p 2345:2345 \
   --security-opt seccomp=scripts/devcontainer/chrome-seccomp.json \
   -w /home/dark/app \
   --user "$(id -u):$gid" \
