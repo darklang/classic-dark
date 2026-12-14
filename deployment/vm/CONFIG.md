@@ -44,7 +44,9 @@ Each VM has its own (`<vm>-…`), readable only by that VM's service account.
 | `classic-flags-json` | `flags/flags.json` | feature flags (below) |
 
 To change one: `gcloud secrets versions add <name> --data-file=<file>`, then on the VM
-`google_metadata_script_runner startup`. Postgres reads its password only when its data is
+`google_metadata_script_runner startup`. Docker compose recreates any container whose env file changed at the next
+`up` or deploy, so changing `env/secrets.env` restarts Postgres (about a minute without the
+database): do it at a quiet time. Postgres reads its password only when its data is
 first created; to change the database password later, change it in Postgres too (`ALTER USER`).
 
 ## Feature flags: `flags/flags.json`

@@ -28,18 +28,13 @@ resource "google_iam_workload_identity_pool_provider" "circleci" {
   workload_identity_pool_provider_id = "circleci"
   display_name                       = "CircleCI"
 
-  # In order to deploy to classic-dark or dark-ocaml, need to manually reenable both
-  # this and the pool above for the deploy
+  # Only classic-dark's main branch (its CI deploys the VM) may use this.
   disabled = false
 
   attribute_condition = <<-EOT
-    (attribute.project=="7bc34e71-a1cd-4e3e-9144-741acb7b5bf1"
-     && attribute.vcs_origin=="github.com/darklang/classic-dark"
-     && attribute.vcs_ref=="refs/heads/main")
-    ||
-    (attribute.project=="438d6e6e-095c-4857-bd17-f88b31d7892a"
-     && attribute.vcs_origin=="github.com/darklang/dark-ocaml"
-     && attribute.vcs_ref=="refs/heads/main")
+    attribute.project=="7bc34e71-a1cd-4e3e-9144-741acb7b5bf1"
+    && attribute.vcs_origin=="github.com/darklang/classic-dark"
+    && attribute.vcs_ref=="refs/heads/main"
     EOT
 
   timeouts {}
