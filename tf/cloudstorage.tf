@@ -74,17 +74,6 @@ resource "google_storage_bucket" "dark_static_assets_dev" {
   }
 }
 
-# Bucket for storing customer traces on darklang-classic
-resource "google_storage_bucket" "dark_traces" {
-  force_destroy               = false
-  location                    = "US-WEST1"
-  name                        = "dark-traces"
-  project                     = local.project_name
-  public_access_prevention    = "enforced"
-  storage_class               = "STANDARD"
-  uniform_bucket_level_access = true
-}
-
 # Bucket for static assets for the old editor (darklang-classic)
 resource "google_storage_bucket" "darklang_static_assets" {
   cors {
