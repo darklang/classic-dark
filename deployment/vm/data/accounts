@@ -74,7 +74,7 @@ TABLES=(
 CRON_SELECT="SELECT DISTINCT ON (canvas_id, tlid) * FROM cron_records WHERE canvas_id IN (SELECT id FROM ac) ORDER BY canvas_id, tlid, id DESC"
 
 # each table's column list, read once per run
-declare -A COLS=([_]=)
+declare -A COLS=([_]="")
 columns() {
   if [[ ${#COLS[@]} -le 1 ]]; then
     while IFS='|' read -r t c; do COLS[$t]=$c; done < <(psql_db "$DB" -F'|' <<<"SELECT table_name, string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema='public' GROUP BY 1")
