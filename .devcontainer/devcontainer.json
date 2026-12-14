@@ -99,9 +99,6 @@
     "type=volume,src=pglogs_classic,dst=/var/log/postgresql",
     "type=volume,src=pgdata_classic,dst=/var/lib/postgresql",
 
-    // Cloud storage
-    "type=volume,src=cloudstorage_classic,dst=/home/dark/cloud-storage",
-
     // VSCode extensions
     "type=volume,src=darklang-dark-classic-extension-volume,dst=/home/dark/.vscode-server/extensions",
     "type=volume,src=darklang-dark-classic-extension-volume-insiders,dst=/home/dark/.vscode-server-insiders/extensions"

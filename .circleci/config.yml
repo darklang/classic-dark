@@ -1,467 +1,84 @@
 version: 2.1
 
-# Config for CI/CD pipeline
+# Entry point. Every pipeline starts here, makes sure the image its jobs run in exists, and
+# then continues with .circleci/continue.yml, where the build and deploy jobs live. The same
+# scheme as darklang/dark's.
+#
+# CircleCI can't compute an image tag inside a config, so the tag is worked out here and
+# handed over as a pipeline parameter. See scripts/deployment/ci-images.
 
-# There is a strong connection between this file and the equivalent files for
-# running Dark in dev, which are scripts/builder and
-# scripts/build/_build-server. Generally, if you add something to this file,
-# there's an equivalent to be added in one of those files.
+setup: true
 
-executors:
-  simple-executor:
-    docker:
-      - image: cimg/base:current
-  in-container:
-    working_directory: ~/app
-    environment:
-      IN_DEV_CONTAINER: true
-    docker:
-      # DOCKERFILE_REPO: see Dockerfile note about how this is built.
-      - image: darklang/dark-classic-base:f520742
+jobs:
+  # Pushes main's images to Docker Hub. The only job that runs with the push token: it
+  # lives in the `dockerhub-publish` context, which CircleCI restricts to main, so no other
+  # branch or fork PR can use it, whatever its config says.
+  publish-images:
+    machine:
+      image: ubuntu-2404:current
+    resource_class: medium
+    steps:
+      - fetch-commit
+      - run:
+          name: Build and push the images if this commit needs new ones
+          command: scripts/deployment/ci-images --publish
+          no_output_timeout: 30m
+
+  # Picks the image every in-container job runs in, by digest, and continues the pipeline
+  # with it. Main takes it from Docker Hub only. Anything else builds it into ttl.sh if
+  # Docker Hub doesn't have it yet.
+  images:
+    # A machine, not a container, because building an image needs docker.
+    machine:
+      image: ubuntu-2404:current
+    resource_class: medium
+    steps:
+      - fetch-commit
+      - run:
+          name: Find or build the image
+          command: scripts/deployment/ci-images > /tmp/parameters.json
+          # pushing a freshly built image to ttl.sh prints nothing while it uploads
+          no_output_timeout: 30m
+      - run:
+          name: Continue in that image
+          command: |
+            cat /tmp/parameters.json
+            jq -n \
+              --arg key "$CIRCLE_CONTINUATION_KEY" \
+              --rawfile config .circleci/continue.yml \
+              --slurpfile parameters /tmp/parameters.json \
+              '{"continuation-key": $key, configuration: $config, parameters: $parameters[0]}' \
+              | curl -fsS --retry 5 -X POST -H "Content-Type: application/json" --data @- \
+                  https://circleci.com/api/v2/pipeline/continue
 
 commands:
-  show-large-files-and-directories:
+  # This commit and its parent, without a full clone: the tag hashes the Dockerfile, and
+  # publishing compares it with the parent's.
+  fetch-commit:
     steps:
       - run:
-          # show any file or directory over 50M in size
-          # note alpine find doesn't support +50M here
-          name: show large files and directories
+          name: Checkout code (this commit and its parent)
           command: |
-            find ~ -size +51200k -exec du -h {} \;
-            du -ht 50M
-
-  ##########################
-  # Check the worktree
-  ##########################
-  assert-clean-worktree:
-    steps:
-      - run:
-          name: Assert the worktree is clean
-          command: "bash -c '[[ -z $(git status -s) ]] && echo Workdir is clean || { echo Workdir is not clean:; git status -s; $(exit 1); }'"
-
-  ##########################
-  # Checkout - need to remove some things for a clean checkout
-  ##########################
-  darkcheckout:
-    steps:
-      # To get ownership right when mounting volumes in local development, the
-      # container adds a bunch of directories within ~/app. However, in Circle,
-      # we don't use volumes and the container is loaded before the git
-      # checkout, which complains if the checkout directory is not empty. So
-      # let's delete those first.
-      - run: rm -Rf /home/dark/app/*
-      - checkout
-
-  ##########################
-  # Setup app
-  ##########################
-  setup-app:
-    steps:
-      - run:
-          name: Setup build environment
-          command: |
-            set -x
-            scripts/devcontainer/_setup-circleci-environment
-            scripts/devcontainer/_create-app-directories
-            scripts/devcontainer/_create-cache-directories
-            scripts/devcontainer/_setup-hosts
-            scripts/devcontainer/_start-background-services postgresql
-            env
-
-  ##########################
-  # Slack
-  ##########################
-  slack-notify-failure:
-    parameters:
-      buildType: { type: string } # build or deploy
-    steps:
-      - run:
-          name: Slack notification
-          when: on_fail
-          command: |
-            curl -v -X POST -H 'Content-type: application/json' -d "{ \"success\": false, \"buildType\": \"<<parameters.buildType>>\", \"branch\": \"$CIRCLE_BRANCH\", \"url\": \"$CIRCLE_BUILD_URL\", \"prs\": \"$CIRCLE_PULL_REQUESTS\", \"sha\": \"$CIRCLE_SHA1\", \"username\": \"$CIRCLE_USERNAME\", \"job\": \"$CIRCLE_JOB\" }" https://ops-circleci.builtwithdark.com/notify-slack
-
-  slack-notify-success:
-    parameters:
-      buildType: { type: string } # build or deploy
-    steps:
-      - run:
-          name: Slack notification
-          when: on_success
-          command: |
-            curl -v -X POST -H 'Content-type: application/json' -d "{ \"success\": true, \"buildType\": \"<<parameters.buildType>>\", \"branch\": \"$CIRCLE_BRANCH\", \"url\": \"$CIRCLE_BUILD_URL\", \"prs\": \"$CIRCLE_PULL_REQUESTS\", \"sha\": \"$CIRCLE_SHA1\", \"username\": \"$CIRCLE_USERNAME\", \"job\": \"$CIRCLE_JOB\" }" https://ops-circleci.builtwithdark.com/notify-slack
-
-  slack-notify-job-failure:
-    steps:
-      - slack-notify-failure:
-          buildType: "job"
-  slack-notify-deploy:
-    steps:
-      - slack-notify-failure:
-          buildType: "deploy"
-      - slack-notify-success:
-          buildType: "deploy"
-  slack-notify-build:
-    steps:
-      - slack-notify-failure:
-          buildType: "build"
-      - slack-notify-success:
-          buildType: "build"
-
-  ##########################
-  # etags
-  ##########################
-  regenerate-etags:
-    steps:
-      - run:
-          name: Regenerate combined ETags
-          command: |
-            scripts/build/_generate-etags
-            cat backend/static/etags.json
-            scripts/linting/_check-etags
-            cp backend/static/etags.json rundir/
-
-  ##########################
-  # Initializing the containers
-  ##########################
-  prep-container-creation:
-    steps:
-      - setup_remote_docker: { docker_layer_caching: true }
-
-      # Save the docker env: type .docker-env when sshing in, then you can
-      # use ./scripts/run-in-docker
-      - run:
-          name: Setup docker-env for debugging
-          command: env | grep 'DOCKER\|NO_PROXY' | sed 's/^/export /' > ../docker-env
-
-  build-gcp-containers:
-    parameters: { push: { type: boolean, default: false } }
-    steps:
-      - prep-container-creation
-      - regenerate-etags
-      - store_artifacts: { path: backend/static/etags.json }
-      # Builds the images the VM runs, tagged with the commit; on main, pushes them.
-      - run: containers/build <<# parameters.push >>--push<</ parameters.push >>
-
-  ##########################
-  # Google Cloud
-  # https://circleci.com/docs/openid-connect-tokens/#setting-up-gcp
-  ##########################
-  auth-with-gcp:
-    parameters: { background: { type: boolean } }
-    steps:
-      - run:
-          name: Auth with GCP
-          background: << parameters.background >>
-          command: |
-            # Don't run a second time (no need, but also token becomes invalid after an hour)
-            if [[ ! -f CIRCLE_OIDC_TOKEN_FILE ]]; then
-              echo $CIRCLE_OIDC_TOKEN > CIRCLE_OIDC_TOKEN_FILE
-              gcloud auth login --brief --cred-file .circleci/gcp-workload-identity-config.json
+            git init -q .
+            git remote add origin "https://github.com/${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}.git"
+            if ! git fetch -q --depth=2 origin "$CIRCLE_SHA1"; then
+              git fetch -q --depth=2 origin "refs/pull/${CIRCLE_PULL_REQUEST##*/}/head"
             fi
+            git checkout -q --detach FETCH_HEAD
 
-  auth-gcr:
-    steps:
-      - run:
-          name: Auth with GCR
-          command: |
-            gcloud auth configure-docker
-
-##########################
-# Actual workflow
-##########################
-jobs:
-  build-client:
-    executor: in-container
-    steps:
-      - darkcheckout
-      - setup-app
-      - restore_cache:
-          keys:
-            - v4-client-{{ checksum "package-lock.json" }}-{{ .Branch }}
-            - v4-client-{{ checksum "package-lock.json" }}
-            - v4-client
-      - run: scripts/build/compile-project client --test
-      - assert-clean-worktree
-      - show-large-files-and-directories
-      - save_cache:
-          name: "Save packagejson-specific cache"
-          paths: ["node_modules"]
-          key: v4-client-{{ checksum "package-lock.json" }}-{{ .Branch }}
-      - persist_to_workspace:
-          root: "."
-          paths:
-            - backend/static/
-      - store_artifacts: { path: rundir }
-      - store_artifacts: { path: backend/static/etags.json }
-      - store_test_results: { path: rundir/test_results }
-      - slack-notify-job-failure
-
-  # Build server binaries and run tests (but not blazor, which is separated out for build speed)
-  build-backend:
-    executor: in-container
-    resource_class: xlarge
-    steps:
-      - darkcheckout
-      # Set the timestamp to the commit time. This allows timestamp-based build tools
-      # like .NET to use their incremental build feature. Without this, the checkout
-      # time is always newer than the cached object file, and files are always
-      # rebuilt
-      # Currently disabled, as it was causing issues failures within
-      # Serialization.Tests.fs where the allowedTypes for serializers did not match
-      # what tests expected (and what files were persisted in backend/serialization).
-      # TODO: think through an alternative or more nuanced approach.
-      #- run: git restore-mtime
-      - setup-app
-      # The date is used to get a fresh cache each week
-      - run: shasum backend/paket.lock backend/global.json <(date +"%U%Y") > ../checksum
-      - restore_cache:
-          keys:
-            - v1-backend-{{ checksum "../checksum" }}
-            # Fails often enough that it's better not to have a fallback
-      - show-large-files-and-directories
-      # For tests
-      - run: cp client/static/favicon-32x32.png backend/static/
-      - run: scripts/build/_generate-etags
-      - run: ./scripts/build/_dotnet-wrapper tool restore
-      - run: ./scripts/build/_dotnet-wrapper paket restore
-      # DebugType=None and DebugSymbol=false tells dotnet not to copy .pdb files to publish/
-      - run: ./scripts/build/_dotnet-wrapper publish -c Release fsbinaries.sln /p:DebugType=None /p:DebugSymbols=false
-      - run: scripts/run-backend-tests --published
-      - assert-clean-worktree
-      - persist_to_workspace:
-          # Do this before reducing size of cache
-          root: "."
-          paths:
-            # Just enough for integration tests and deploy
-            - backend/Build/out/ApiServer/Release/net10.0/linux-x64/publish/
-            - backend/Build/out/BwdServer/Release/net10.0/linux-x64/publish/
-            - backend/Build/out/QueueWorker/Release/net10.0/linux-x64/publish/
-            - backend/Build/out/CronChecker/Release/net10.0/linux-x64/publish/
-            - backend/Build/out/ExecHost/Release/net10.0/linux-x64/publish/
-      - show-large-files-and-directories
-      - save_cache:
-          paths:
-            - backend/Build/obj
-            - /home/dark/.nuget
-          key: v1-backend-{{ checksum "../checksum" }}
-      - store_artifacts: { path: rundir }
-      - store_test_results: { path: rundir/test_results }
-      - slack-notify-job-failure
-
-  # We build blazor in parallel with server binaries
-  build-blazor:
-    executor: in-container
-    resource_class: xlarge
-    steps:
-      - darkcheckout
-      # Set the timestamp to the commit time. This allows timestamp-based build tools
-      # like .NET to use their incremental build feature. Without this, the checkout
-      # time is always newer than the cached object file, and files are always
-      # rebuilt.
-      - run: git restore-mtime
-      - setup-app
-      # The date is used to get a fresh cache each week
-      - run: shasum backend/paket.lock backend/global.json <(date +"%U%Y") > ../checksum
-      - restore_cache:
-          keys:
-            - v2-blazor-{{ checksum "../checksum" }}
-            # Fails often enough that it's better not to have a fallback
-      - show-large-files-and-directories
-      - run: ./scripts/build/_dotnet-wrapper tool restore
-      - run: ./scripts/build/_dotnet-wrapper paket restore
-      - run: ./scripts/build/_dotnet-wrapper publish -c Release src/Wasm/Wasm.fsproj
-      - run: cp -f backend/src/Wasm/static/BlazorWorker.js backend/static/
-      - run: rsync -a --delete backend/Build/out/Wasm/Release/net10.0/publish/wwwroot/_framework/ backend/static/blazor/
-      - assert-clean-worktree
-      - persist_to_workspace:
-          root: "."
-          paths:
-            - backend/static/BlazorWorker.js
-            - backend/static/blazor
-      - show-large-files-and-directories
-      - save_cache:
-          paths:
-            - backend/Build/obj
-            - /home/dark/.nuget
-          key: v2-blazor-{{ checksum "../checksum" }}
-      - store_artifacts: { path: rundir }
-      - slack-notify-job-failure
-
-  static-checks:
-    executor: in-container
-    steps:
-      - darkcheckout
-      - run: scripts/linting/shellchecker
-      - run: scripts/linting/yamllinter
-      - run: scripts/formatting/format check
-      - slack-notify-job-failure
-
-  integration-tests:
-    executor: in-container
-    resource_class: xlarge
-    steps:
-      - darkcheckout
-      - setup-app
-      - attach_workspace: { at: "." }
-      - restore_cache: # get playwright
-          keys:
-            - v2-playwright-{{ checksum "package-lock.json" }}-{{ .Branch }}
-            - v2-playwright-{{ checksum "package-lock.json" }}
-            - v2-playwright
-      - show-large-files-and-directories
-      # Playwright no longer downloads browsers on `npm install`
-      - run: "cd integration-tests && npm install && npx playwright install --with-deps chromium"
-      - regenerate-etags
-      - run:
-          name: Run integration tests
-          command: |
-            # Run the server first to set up the DB correctly for the prep script
-            scripts/run-backend-server --published
-            # Wait for users to be added so prep.sh works
-            ./scripts/devcontainer/_wait-until-apiserver-ready
-            integration-tests/run.sh --concurrency=8 --retry --published
-      - run: integration-tests/_integration-test-results-to-honeycomb.sh
-      - assert-clean-worktree
-      - store_artifacts: { path: rundir }
-      - store_artifacts: { path: /var/log/nginx }
-      - store_test_results: { path: rundir/test_results }
-      - save_cache:
-          name: "Save packagejson-specific cache"
-          paths:
-            [
-              "integration-tests/node_modules",
-              "/home/dark/.cache/ms-playwright",
-            ]
-          key: v2-playwright-{{ checksum "integration-tests/package-lock.json" }}-{{ .Branch }}
-      - slack-notify-job-failure
-
-  gcp-containers-test:
-    executor: in-container
-    steps:
-      # Just test that we can build them for now
-      - darkcheckout
-      - setup-app
-      - attach_workspace: { at: "." }
-      - build-gcp-containers
-      - slack-notify-job-failure
-
-  push-containers-to-gcp:
-    executor: in-container
-    steps:
-      - darkcheckout
-      - setup-app
-      - auth-with-gcp: { background: true }
-      - auth-gcr
-      - attach_workspace: { at: "." }
-      - show-large-files-and-directories
-      - build-gcp-containers: { push: true }
-      - slack-notify-job-failure
-
-  push-assets-to-gcp:
-    executor: in-container
-    steps:
-      - darkcheckout
-      - setup-app
-      - auth-with-gcp: { background: true }
-      - attach_workspace: { at: "." }
-      - show-large-files-and-directories
-      - regenerate-etags
-      - run: scripts/deployment/_push-assets-to-cdn
-      - slack-notify-job-failure
-
-  deploy-vm:
-    executor: in-container
-    steps:
-      - darkcheckout
-      - auth-with-gcp: { background: false }
-      - run:
-          name: Deploy to the VM
-          command: scripts/deployment/vm-deploy "$CIRCLE_SHA1"
-      - slack-notify-deploy
-
-  notify-non-deploy:
-    executor: simple-executor
-    steps:
-      - slack-notify-build
-
+# A setup config may run one workflow per pipeline, hence `when` and `unless`.
 workflows:
-  build-and-deploy:
+  main:
+    when:
+      equal: [main, << pipeline.git.branch >>]
     jobs:
-      # initial builds & tests
-      - static-checks
-      - build-client
-      - build-backend
-      - build-blazor
+      - publish-images:
+          context: dockerhub-publish
+      - images:
+          requires: [publish-images]
 
-      # expensive tests
-      # - integration-tests: # disabled as the editor isn't getting updates
-      #     requires:
-      #       - build-client
-      #       - build-blazor
-      #       - build-backend
-
-      - gcp-containers-test:
-          # This is fully covered by push-assets-to-gcp, so no need to do it twice
-          filters:
-            branches:
-              ignore: main
-          requires:
-            - build-client # to rebuild etags
-            - build-backend
-            - build-blazor # etags
-
-      # pre-deploy, in parallel with integration-tests
-      - push-assets-to-gcp:
-          context:
-            - gcp context
-          filters:
-            branches:
-              only: main
-          requires:
-            - build-blazor
-            - build-backend
-            - build-client
-
-      # pre-deploy, in parallel with integration-tests
-      - push-containers-to-gcp:
-          context:
-            - gcp context
-          filters:
-            branches:
-              only: main
-          requires:
-            - build-backend
-            # CLEANUP: need this because of etags, should be able to remove it
-            - build-blazor
-            - build-client
-
-      # Deploy to the one VM (deployment/vm). There's no GKE deploy any more: it would re-apply
-      # the deployments and scale GKE back up next to the VM (crons and queue twice).
-      - deploy-vm:
-          context:
-            - gcp context
-          filters:
-            branches:
-              only: main
-          # one at a time, in order; host/deploy --if-newer also skips a commit older than the live one
-          serial-group: << pipeline.project.slug >>/deploy-vm
-          requires:
-            - build-client
-            - build-blazor
-            - build-backend
-            - push-containers-to-gcp
-            - push-assets-to-gcp
-            - static-checks
-
-      - notify-non-deploy:
-          filters:
-            branches:
-              ignore: main
-          requires:
-            - build-client
-            - build-backend
-            - build-blazor
-            - gcp-containers-test
-            # - integration-tests
-            - static-checks
+  setup:
+    unless:
+      equal: [main, << pipeline.git.branch >>]
+    jobs:
+      - images

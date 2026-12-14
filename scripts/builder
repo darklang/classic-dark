@@ -4,9 +4,9 @@ set -euo pipefail
 
 # This is used, in concert with scripts/build/_build-server, to run Dark inside
 # the devcontainer. There is a strong connection between these files and
-# .circleci/config.yml, as well as devcontainer.yaml. Generally, if you add
+# .circleci/continue.yml, as well as devcontainer.yaml. Generally, if you add
 # something to one of these files, there's an equivalent to be added in both
-# .circleci/config.yml and devcontainer.yaml.
+# .circleci/continue.yml and devcontainer.yaml.
 
 if [[ "${BASH_VERSINFO[0]}" -lt 4 ]]; then
   # Because we use `-v`
@@ -142,7 +142,6 @@ docker run \
   -v pgconf-classic:/etc/postgresql \
   -v pglogs-classic:/var/log/postgresql \
   -v pgdata-classic:/var/lib/postgresql \
-  -v cloudstorage:/home/dark/cloud-storage \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -p 9000:9000 \
   -p 11001:11001 \
