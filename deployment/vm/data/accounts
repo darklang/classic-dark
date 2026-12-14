@@ -52,7 +52,7 @@ TABLES=(
   "packages_v0|user_id = :'a' OR author_id = :'a'"
   "canvases|account_id = :'a'"
   "toplevel_oplists|canvas_id IN (SELECT id FROM ac)"
-  "user_data|account_id = :'a' OR canvas_id IN (SELECT id FROM ac)"
+  "user_data|account_id = :'a' OR canvas_id = ANY(ARRAY(SELECT id FROM ac))"  # not IN (…): with OR, that reads all of user_data
   "secrets|canvas_id IN (SELECT id FROM ac)"
   "static_asset_deploys|canvas_id IN (SELECT id FROM ac)"
   "scheduling_rules|canvas_id IN (SELECT id FROM ac)"
@@ -197,7 +197,7 @@ DELETE FROM static_asset_deploys WHERE canvas_id IN (SELECT id FROM ac);
 DELETE FROM secrets             WHERE canvas_id IN (SELECT id FROM ac);
 DELETE FROM custom_domains      WHERE canvas IN (SELECT name FROM ac);
 DELETE FROM toplevel_oplists    WHERE canvas_id IN (SELECT id FROM ac);
-DELETE FROM user_data           WHERE account_id = '$a' OR canvas_id IN (SELECT id FROM ac);
+DELETE FROM user_data           WHERE account_id = '$a' OR canvas_id = ANY(ARRAY(SELECT id FROM ac));
 DELETE FROM canvases            WHERE account_id = '$a';
 DELETE FROM registered_tunnelhosts WHERE user_id = '$a';
 DELETE FROM packages_v0         WHERE user_id = '$a' OR author_id = '$a';

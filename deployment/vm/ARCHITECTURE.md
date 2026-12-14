@@ -81,7 +81,7 @@ needs sudo), and each container's logs are capped at 250 MB.
 - Postgres's data is on a separate persistent disk (`classic-data2`, attached as device `classic-data` and mounted at `/mnt/classic`),
   which survives the VM being deleted or recreated.
 - **Daily disk snapshots**, kept 7 days, and a **nightly `pg_dump`** to `gs://dark-classic-db-backups`,
-  kept 30 days (`host/backup.sh`).
+  kept 14 days (`host/backup.sh`).
 - One machine means a VM failure is downtime until it restarts (GCE restarts it automatically,
   usually within minutes). That's the trade made for the cost; see OPERATIONS.md for recovery.
 

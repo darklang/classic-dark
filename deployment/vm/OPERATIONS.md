@@ -79,7 +79,7 @@ plain restart failed about 4%.
 
 - **Disk snapshots**: daily, kept 7 days (`classic-daily-snapshots` policy on the data disk, `classic-data2`).
 - **`pg_dump`**: nightly at 07:00 UTC (`classic-backup.timer` → `host/backup.sh`) to
-  `gs://dark-classic-db-backups`, kept 30 days. After each one the VM pings the heartbeat (below).
+  `gs://dark-classic-db-backups`, kept 14 days. After each one the VM pings the heartbeat (below).
   The VM can add and read backups but not delete or overwrite them; only the 30-day rule deletes
   them (and deleted ones stay recoverable for 7 days, the bucket's soft delete).
 
