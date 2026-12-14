@@ -148,7 +148,7 @@ def terraform_validate():
 
 def circleci_validate():
   start = time.time()
-  return run_backend(start, "circleci config validate")
+  return run_backend(start, "circleci config validate .circleci/config.yml && circleci config validate .circleci/continue.yml")
 
 
 def test_nginx():
@@ -483,7 +483,7 @@ def mark(should, f):
   elif "/backend/src/Wasm/static/" in f:
     should.copy_backend_static = True
 
-  elif (".circleci/config.yml" in f):
+  elif ("/.circleci/" in f and ".yml" in f):
     should.circleci_validate = True
 
   elif ("/tf/" in f and ".tf" in f):

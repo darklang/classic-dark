@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+
+# The image this tree's CI jobs run in. Runs in CircleCI's setup workflow, on the host.
+# Same scheme as darklang/dark's scripts/deployment/ci-images.
+#
+#   scripts/deployment/ci-images             print it, by digest, as the pipeline
+#                                            parameter .circleci/continue.yml takes
+#   scripts/deployment/ci-images --publish   main only: push this commit's images to Docker Hub
+#
+# The images are tagged with scripts/devcontainer/image-tag, a hash of the Dockerfile, so a
+# Dockerfile change gets new images and nothing else does:
+#
+#   darklang/dark-classic-base:ci-<tag>   what CI jobs run in, the Dockerfile's dark-classic-ci stage
+#   darklang/dark-classic-base:<tag>      the dev container, its last stage
+#
+# Who runs in what:
+#
+#   - Main publishes. Its publish-images job has the push token, from a CircleCI context
+#     only main can use. It builds and pushes the images when the tag is missing, and also
+#     whenever this commit changed the Dockerfile, even if the tag is already there: main
+#     only trusts a tag that main pushed, and a tag that exists before main has built it
+#     was pushed by someone else.
+#   - Main then runs in the Docker Hub image and nothing else. If it's missing, or anything
+#     would hand main another registry, this fails.
+#   - Everything else (fork PRs, other branches) has no token and never publishes. It uses
+#     the Docker Hub image when there is one and otherwise builds its own, pushed to ttl.sh,
+#     a public registry that deletes it within a day, under a random name. The jobs pull it
+#     by digest, so whatever else gets pushed under that name, they run exactly what was
+#     built here.
+
+set -euo pipefail
+shopt -s inherit_errexit
+
+cd "$( dirname "${BASH_SOURCE[0]}" )/../.."
+
+die() { echo "ci-images: $*" >&2; exit 1; }
+
+publish=false
+case "${1:-}" in
+  --publish) publish=true ;;
+  "") ;;
+  *) die "unknown argument $1" ;;
+esac
+
+tag=$(scripts/devcontainer/image-tag)
+ci=darklang/dark-classic-base:ci-$tag
+dev=darklang/dark-classic-base:$tag
+
+trusted=false
+if [[ "${CIRCLE_BRANCH:-}" == main ]]; then trusted=true; fi
+
+build() { docker build "$@" >&2; }
+
+# The image's digest on its registry, as name@sha256:..., or nothing if it isn't there.
+pinned() {
+  local digest
+  digest=$(docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' 2> /dev/null \
+    | jq -r '.digest // empty') || true
+  [[ -n "$digest" ]] && echo "${1%:*}@$digest"
+}
+
+# Whether this commit changed the Dockerfile. With no parent to compare, yes.
+changed() {
+  # shellcheck disable=SC2046 # one path per line
+  ! git rev-parse -q --verify HEAD^ > /dev/null \
+    || ! git diff --quiet HEAD^ HEAD -- $(scripts/devcontainer/image-tag --inputs)
+}
+
+push() {
+  local attempt
+  for attempt in 1 2 3; do
+    docker push -q "$1" >&2 && return 0
+    echo "Push of $1 failed (attempt $attempt)." >&2
+    sleep $(( attempt * 10 ))
+  done
+  die "could not push $1"
+}
+
+if $publish; then
+  [[ "${CIRCLE_BRANCH:-}" == main ]] || die "only main publishes, and this is '${CIRCLE_BRANCH:-}'."
+  [[ -n "${DOCKER_HUB_TOKEN:-}" && -n "${DOCKER_HUB_USER:-}" ]] \
+    || die "DOCKER_HUB_USER and DOCKER_HUB_TOKEN are missing. They come from the dockerhub-publish context."
+  if changed; then
+    echo "$ci: this commit changed the Dockerfile, so building it here." >&2
+  elif [[ -z "$(pinned "$ci")" ]]; then
+    echo "$ci: not published yet, so building it here." >&2
+  else
+    echo "$ci: published by an earlier commit on main." >&2
+    exit 0
+  fi
+  build -t "$dev" .
+  build --target dark-classic-ci -t "$ci" .
+  # The token is only ever read on stdin.
+  echo "$DOCKER_HUB_TOKEN" | docker login -u "$DOCKER_HUB_USER" --password-stdin > /dev/null
+  trap 'docker logout > /dev/null' EXIT
+  # The CI image goes last: it's the one checked, so a push that dies halfway gets redone
+  # by the next build.
+  push "$dev"
+  push "$ci"
+  exit 0
+fi
+
+if $trusted; then
+  ci_ref=$(pinned "$ci") || die "$ci is not on Docker Hub. Main's publish-images job pushes it."
+elif ! ci_ref=$(pinned "$ci"); then
+  echo "No published $ci, and this build doesn't publish. Building one for this pipeline." >&2
+  name="ttl.sh/dark-classic-ci-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n'):24h"
+  build --target dark-classic-ci -t "$name" .
+  push "$name"
+  ci_ref=$(docker inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$name" | grep -m 1 '^ttl\.sh/')
+fi
+
+# The guard: main runs in the Docker Hub image, pinned by digest, and never in anything
+# else, whatever happened above.
+digest='@sha256:[0-9a-f]{64}$'
+if $trusted; then
+  [[ "$ci_ref" =~ ^darklang/dark-classic-base$digest ]] \
+    || die "refusing to run main in '$ci_ref': only the Docker Hub image is allowed there."
+else
+  [[ "$ci_ref" =~ ^(darklang/dark-classic-base|ttl\.sh/dark-classic-ci-[0-9a-f]+)$digest ]] \
+    || die "unexpected image '$ci_ref'."
+fi
+
+jq -n --arg ci "$ci_ref" '{"ci-image": $ci}'

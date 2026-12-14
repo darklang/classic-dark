@@ -1,25 +1,18 @@
 # syntax=docker/dockerfile:1
 # ^^ The line above is to allow heredocs. It must be before any other content in the file ^^
 
-# This is an image used to compile and test Dark. Later, we will use this to
-# create another dockerfile to deploy.
-
-# DOCKERFILE_REPO: VERY IMPORTANT: this dockerfile is stored in the
-# darklang/dockerfile repo, and is copied into darklang/dark.
-# The copy allows developers to develop Dark directly without pulling a docker
-# image.
+# The images Dark Classic is built, tested and developed in. Two stages:
 #
-# You can make changes to this file in this repo, and then copy them to
-# darklang/dockerfile.
+#   dark-classic-ci    what CI jobs run in: the .NET SDK, node, Postgres, nginx, gcloud and
+#                      the Pub/Sub emulator, docker's CLI, and the linters and formatters
+#   dark-classic-base  the dev container: dark-classic-ci plus the interactive tools
 #
-# The CircleCI workflow is a little complicated. To actually use any changes to
-# the image, you need to change the sha used in config/circleci.yml. You can
-# find the new sha after pushing to darklang/dockerfile - the sha is generated
-# as part of that build. Search for DOCKERFILE_REPO for where to make that
-# change.
+# CI builds and publishes both itself, tagged with a hash of this file
+# (scripts/devcontainer/image-tag; see scripts/deployment/ci-images), so a change here is
+# tested by its own PR and needs no pin bumped by hand. To rebuild without changing what's
+# installed, bump FORCE_BUILD.
 
-
-FROM ubuntu:22.04 AS dark-classic-base
+FROM ubuntu:22.04 AS dark-classic-ci
 
 ENV FORCE_BUILD=9
 
@@ -51,7 +44,7 @@ RUN DEBIAN_FRONTEND=noninteractive \
       curl \
       apt-transport-https \
       ca-certificates \
-      lsb-core \
+      lsb-release \
       less \
       gpg \
       gpg-agent \
@@ -64,7 +57,6 @@ RUN curl -sSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | apt-key add -
 RUN curl -sSL https://packages.cloud.google.com/apt/doc/apt-key.gpg | apt-key add -
 RUN curl -sSL https://download.docker.com/linux/ubuntu/gpg | apt-key add -
 RUN curl -sSL https://nginx.org/keys/nginx_signing.key | apt-key add -
-RUN curl -sSL https://apt.releases.hashicorp.com/gpg | apt-key add -
 
 RUN echo "deb http://apt.postgresql.org/pub/repos/apt/ `lsb_release -cs`-pgdg main" >> /etc/apt/sources.list.d/pgdg.list
 
@@ -74,8 +66,6 @@ RUN echo "deb https://nginx.org/packages/ubuntu/ jammy nginx" > /etc/apt/sources
 
 RUN echo "deb http://packages.cloud.google.com/apt cloud-sdk main" > /etc/apt/sources.list.d/google-cloud-sdk.list
 RUN echo "deb [arch=${TARGETARCH}] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" > /etc/apt/sources.list.d/docker.list
-
-RUN echo "deb https://apt.releases.hashicorp.com $(lsb_release -cs) main" > /etc/apt/sources.list.d/hashicorp.list
 
 # Mostly, we use the generic version. However, for things in production we want
 # to pin the exact package version so that we don't have any surprises.  As a
@@ -89,15 +79,17 @@ RUN echo "deb https://apt.releases.hashicorp.com $(lsb_release -cs) main" > /etc
 
 # Deps:
 # - apt-transport-https for npm
-# - net-tools for netstat
-# - libgbm1 for playwright/chrome
+# - net-tools for netstat (scripts/run-nginx-server)
+# - openjdk for the Pub/Sub emulator
+# - python3-pip, -setuptools, -dev and gcc for gsutil's compiled crcmod (below)
+# - nginx and openssh-server: the backend tests go through nginx, and user code's HTTP calls
+#   through an ssh SOCKS tunnel (containers/tunnel2), as in production
 RUN DEBIAN_FRONTEND=noninteractive \
     apt update --allow-releaseinfo-change && \
     DEBIAN_FRONTEND=noninteractive \
     apt install \
       --no-install-recommends \
       -y \
-      software-properties-common \
       make \
       rsync \
       git \
@@ -108,34 +100,23 @@ RUN DEBIAN_FRONTEND=noninteractive \
       postgresql-client-16 \
       postgresql-contrib-16 \
       git-restore-mtime \
-      libgbm1 \
+      xz-utils \
+      procps \
+      psmisc \
       openjdk-11-jre-headless \
       google-cloud-cli \
       google-cloud-cli-pubsub-emulator \
-      google-cloud-cli-gke-gcloud-auth-plugin \
-      terraform \
       jq \
-      vim \
       unzip \
-      docker-ce \
-      build-essential \
-      kubectl \
+      docker-ce-cli \
       python3-pip \
       python3-setuptools \
       python3-dev \
       libsodium-dev \
       gcc \
-      pgcli \
-      ffmpeg \
-      libssl-dev \
-      zlib1g-dev \
-      pv \
-      htop \
       net-tools \
       nginx \
-      bash-completion \
       openssh-server \
-      dnsutils \
       # .NET dependencies - https://github.com/dotnet/dotnet-docker/blob/master/src/runtime-deps/3.1/bionic/amd64/Dockerfile
       libc6 \
       libgcc1 \
@@ -144,7 +125,6 @@ RUN DEBIAN_FRONTEND=noninteractive \
       libssl3 \
       libstdc++6 \
       zlib1g \
-      lldb \
       # end .NET dependencies
       && apt clean \
       && rm -rf /var/lib/apt/lists/*
@@ -342,40 +322,10 @@ RUN sudo chown dark:dark /home/dark/install-exe-file
 RUN chmod +x /home/dark/install-exe-file
 
 ############################
-# Kubernetes
-############################
-RUN sudo kubectl completion bash | sudo tee /etc/bash_completion.d/kubectl > /dev/null
-
-RUN /home/dark/install-targz-file \
-  --arm64-sha256=57fa17b6bb040a3788116557a72579f2180ea9620b4ee8a9b7244e5901df02e4 \
-  --amd64-sha256=2315941a13291c277dac9f65e75ead56386440d3907e0540bf157ae70f188347 \
-  --url=https://get.helm.sh/helm-v3.10.2-linux-${TARGETARCH}.tar.gz \
-  --extract-file=linux-${TARGETARCH}/helm \
-  --target=/usr/bin/helm
-
-############################
 # Google cloud
 ############################
-# Cloud SQL proxy
-RUN /home/dark/install-exe-file \
-  --arm64-sha256=834ecd08f54960ee88121ab70b05002bcfb99cd08a63bcd7a1a952c53e30a3ca \
-  --amd64-sha256=fb66afb1cb8ee730314088eb7b299398bda6c0434b9b383b27a26b8951e775c5 \
-  --url=https://storage.googleapis.com/cloudsql-proxy/v1.33.1/cloud_sql_proxy.linux.${TARGETARCH} \
-  --target=/usr/bin/cloud_sql_proxy
-
 # PubSub
 ENV PUBSUB_EMULATOR_HOST=0.0.0.0:8085
-
-# GCS emulator
-RUN /home/dark/install-targz-file \
-  --arm64-sha256=74b5d65027b19167854705f273c32b1b295e9ea0c7c03f9cb421e53c99ed3ef5 \
-  --amd64-sha256=c38b83b813d15f554003b5c7823174ee23f3097ac977f7267a2cdc8b479524d3 \
-  --url=https://github.com/fsouza/fake-gcs-server/releases/download/v1.42.2/fake-gcs-server_1.42.2_Linux_${TARGETARCH}.tar.gz\
-  --extract-file=fake-gcs-server \
-  --target=/usr/bin/fake-gcs-server
-
-# GKE
-ENV USE_GKE_GCLOUD_AUTH_PLUGIN=True
 
 # crcmod for gsutil; this gets us the compiled (faster), not pure Python
 # (slower) crcmod, as described in `gsutil help crcmod`
@@ -397,13 +347,8 @@ RUN sudo pip3 install -U --no-cache-dir -U crcmod \
 ############################
 # Pip packages
 ############################
-RUN sudo pip3 install --no-cache-dir yq yamllint watchfiles yapf==0.32.0
+RUN sudo pip3 install --no-cache-dir yamllint
 ENV PATH="$PATH:/home/dark/.local/bin"
-
-####################################
-# CircleCI
-####################################
-RUN curl -fLSs https://raw.githubusercontent.com/CircleCI-Public/circleci-cli/master/install.sh | sudo bash
 
 ############################
 # Shellcheck
@@ -423,35 +368,6 @@ RUN \
   --url=https://github.com/koalaman/shellcheck/releases/download/$VERSION/$FILENAME \
   --extract-file=shellcheck-${VERSION}/shellcheck \
   --target=/usr/bin/shellcheck
-
-############################
-# Kubeconform - for linting k8s files
-############################
-
-RUN \
-  VERSION=v0.4.14 \
-  && /home/dark/install-targz-file \
-  --arm64-sha256=0ff34c19b3b19905a9c87906c801d9d4325d0614ae48bc1b2543dc9ec908cf13 \
-  --amd64-sha256=140044a5eb44a18e52d737ba15936f87b0e5fca3d34a02ae13b2d68025a449f3 \
-  --url=https://github.com/yannh/kubeconform/releases/download/$VERSION/kubeconform-linux-${TARGETARCH}.tar.gz \
-  --extract-file=kubeconform \
-  --target=/usr/bin/kubeconform
-
-####################################
-# Honeytail and honeymarker installs
-####################################
-RUN /home/dark/install-exe-file \
-  --arm64-sha256=c5a57a729b0ccf4ca0f2287c862538812604f5fd67d102372e91215701afdbe1 \
-  --amd64-sha256=d774112265ee8e98c6221232461cf36c35faf844005cc98b43b55bb375761766 \
-  --url=https://github.com/honeycombio/honeytail/releases/download/v1.8.2/honeytail-linux-${TARGETARCH} \
-  --target=/usr/bin/honeytail
-
-RUN /home/dark/install-exe-file \
-  --arm64-sha256=fef8c383419c86ceabb0bbffd3bcad2bf9223537fba9f848218480f873a96e8d \
-  --amd64-sha256=6e08038f4587d515856076746ad3a69e67376eddd38d8657f449aad393b95cd8 \
-  --url=https://github.com/honeycombio/honeymarker/releases/download/v0.2.10/honeymarker-linux-${TARGETARCH} \
-  --target=/usr/bin/honeymarker
-
 
 ####################################
 # dotnet / F#
@@ -528,11 +444,59 @@ RUN mkdir -p .config/gcloud
 RUN mkdir -p .config/configstore
 RUN mkdir -p app
 RUN mkdir -p app/_build
-RUN mkdir -p app/_esy
-RUN mkdir -p .esy
 RUN mkdir -p app/node_modules
 RUN mkdir -p app/lib
 RUN mkdir -p app/backend/Build
+
+
+############################
+# The dev container
+############################
+FROM dark-classic-ci AS dark-classic-base
+ARG TARGETARCH
+
+USER root
+RUN curl -sSL https://apt.releases.hashicorp.com/gpg | apt-key add - \
+    && echo "deb https://apt.releases.hashicorp.com $(lsb_release -cs) main" > /etc/apt/sources.list.d/hashicorp.list
+
+# Deps:
+# - libgbm1 for playwright/chrome (integration-tests)
+# - terraform for tf/
+# - ffmpeg for scripts/video
+RUN DEBIAN_FRONTEND=noninteractive \
+    apt update --allow-releaseinfo-change && \
+    DEBIAN_FRONTEND=noninteractive \
+    apt install \
+      --no-install-recommends \
+      -y \
+      software-properties-common \
+      build-essential \
+      libgbm1 \
+      terraform \
+      vim \
+      pgcli \
+      ffmpeg \
+      pv \
+      htop \
+      bash-completion \
+      dnsutils \
+      lldb \
+      && apt clean \
+      && rm -rf /var/lib/apt/lists/*
+
+USER dark
+
+RUN sudo pip3 install --no-cache-dir yq watchfiles yapf==0.32.0
+
+# CircleCI's CLI (scripts/build/compile validates .circleci/config.yml with it)
+RUN curl -fLSs https://raw.githubusercontent.com/CircleCI-Public/circleci-cli/master/install.sh | sudo bash
+
+# Integration test results to honeycomb (integration-tests/)
+RUN /home/dark/install-exe-file \
+  --arm64-sha256=c5a57a729b0ccf4ca0f2287c862538812604f5fd67d102372e91215701afdbe1 \
+  --amd64-sha256=d774112265ee8e98c6221232461cf36c35faf844005cc98b43b55bb375761766 \
+  --url=https://github.com/honeycombio/honeytail/releases/download/v1.8.2/honeytail-linux-${TARGETARCH} \
+  --target=/usr/bin/honeytail
 
 RUN mkdir -p \
       /home/dark/.vscode-server/extensions \
@@ -540,5 +504,3 @@ RUN mkdir -p \
     && chown -R dark \
       /home/dark/.vscode-server \
       /home/dark/.vscode-server-insiders
-
-USER dark

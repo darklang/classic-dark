@@ -2,8 +2,8 @@
 
 # This is used, in concert with scripts/builder, to run Dark inside the dev
 # container. There is a strong connection between these files and
-# .circleci/config.yml. Generally, if you add something to one of these
-# files, there's an equivalent to be added in .circleci/config.yml.
+# .circleci/continue.yml. Generally, if you add something to one of these
+# files, there's an equivalent to be added in .circleci/continue.yml.
 
 import subprocess
 import sys

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+
+# The tag of the images built from this tree: a hash of the Dockerfile, everything they're
+# built from. Same file, same tag, on any machine, so CI and anyone pulling a published
+# image agree on which one matches a checkout without anyone pinning one.
+#
+#   scripts/devcontainer/image-tag            the tag
+#   scripts/devcontainer/image-tag --inputs   the paths it's hashed from
+#
+# Any edit to the Dockerfile, a comment included, gives a new tag and so a rebuild. To
+# rebuild without changing what's installed, bump FORCE_BUILD in the Dockerfile.
+#
+# Runs on the host, macOS included, hence shasum rather than sha256sum.
+
+set -euo pipefail
+
+cd "$( dirname "${BASH_SOURCE[0]}" )/../.."
+
+inputs=(Dockerfile)
+
+if [[ "${1:-}" == --inputs ]]; then
+  printf '%s\n' "${inputs[@]}"
+  exit 0
+fi
+
+find "${inputs[@]}" -type f \
+  | LC_ALL=C sort \
+  | xargs shasum -a 256 \
+  | shasum -a 256 \
+  | cut -c 1-12
