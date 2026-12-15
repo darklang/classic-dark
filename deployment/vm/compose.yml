@@ -144,6 +144,12 @@ services:
     # and blocks it from private ranges, the metadata server and non-80/443 host ports.
     image: ${REGISTRY}/tunnel2:${VERSION:?set VERSION (images.env)}
     restart: unless-stopped
+    # microsocks as an unprivileged user (containers/tunnel2/Dockerfile): nothing to write, no
+    # capabilities. init: a process to pass on `docker stop`, which microsocks as PID 1 would ignore.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
     dns: [8.8.8.8, 8.8.4.4]
     networks:                         # fixed: host/firewall.sh filters by them, host/up keeps them free
       tunnel: { ipv4_address: 172.30.1.2 }

@@ -31,7 +31,7 @@
 | queueworker | runs worker events | `…/gcp-fsharp-queueworker` |
 | cronchecker | enqueues due crons (exactly one must run) | `…/gcp-fsharp-cronchecker` |
 | exechost | idle; `docker compose exec` into it for ops commands | `…/gcp-exechost` |
-| tunnel2 | the only network path user code has | `…/tunnel2` |
+| tunnel2 | the only network path user code has: a SOCKS5 proxy (microsocks), unprivileged | `…/tunnel2` |
 | soketi | real-time updates in the editor (replaces Pusher): a Pusher-compatible websocket server | `quay.io/soketi/soketi` |
 | postgres | all data: canvases, code, traces, queue, crons, accounts | `postgres:16` |
 
@@ -73,8 +73,9 @@ goal is that user code reaches the public internet and our own public sites, and
 Only Caddy publishes ports. Production SSH is through Google's IAP only; the VM's service
 account can read only its own secrets and write only its own backup bucket.
 
-The servers run read-only, with no Linux capabilities (cronchecker excepted: its entrypoint
-needs sudo), and each container's logs are capped at 250 MB.
+The servers and tunnel2 run read-only, with no Linux capabilities (cronchecker excepted: its
+entrypoint needs sudo), and each container's logs are capped at 250 MB. tunnel2 runs as an
+unprivileged user and logs each connection it makes (client and destination).
 
 None of the servers uses the Postgres superuser (`host/db-roles`): they connect as `dark_app`,
 which can read and write rows but not change tables, roles or settings, run programs or read the
