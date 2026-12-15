@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016  # $POSTGRES_* in single quotes expand inside the postgres container
 # host/db-roles: the database roles the servers use, so none of them runs as the Postgres superuser.
 #
 #   dark_app     apiserver, bwdserver, queueworker, cronchecker: read and write the rows of every
