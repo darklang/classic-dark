@@ -1,25 +1,22 @@
 FROM ubuntu:24.04
 
-# CLEANUP don't run as root
-USER root
+# The SOCKS5 proxy all of user code's outgoing HTTP goes through (the servers' HttpClient uses it:
+# DARK_CONFIG_HTTPCLIENT_TUNNEL_PROXY_URL). It resolves names itself, so user code never needs
+# DNS or a route of its own. Where it may connect is limited outside the container, by
+# deployment/vm/host/firewall.sh (public internet only: no metadata server, private ranges or host
+# ports other than 80/443).
+#
+# microsocks, as an unprivileged user. (It used to be sshd plus `ssh -D`, which needed root.)
+# It logs one line per connection (client and destination), which is useful for abuse reports.
+# curl is for the health check and test.sh.
+RUN DEBIAN_FRONTEND=noninteractive apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+         microsocks curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --no-create-home --shell /usr/sbin/nologin tunnel
 
-RUN DEBIAN_FRONTEND=noninteractive \
-    apt-get update && \
-    DEBIAN_FRONTEND=noninteractive \
-    apt-get install \
-      -y \
-      --no-install-recommends \
-      curl \
-      ssh \
-      ca-certificates
-
-RUN mkdir /run/sshd
-RUN adduser --disabled-password --gecos '' tunnel \
-    # no password, but not locked: sshd (without PAM) refuses key logins to locked accounts
-    && usermod -p '*' tunnel
-
-COPY containers/tunnel2/tunnel2-daemon /usr/local/bin/tunnel2-daemon
 COPY containers/tunnel2/test.sh /test.sh
 
+USER tunnel
 EXPOSE 1080/tcp
-CMD /usr/local/bin/tunnel2-daemon
+CMD ["microsocks", "-i", "0.0.0.0", "-p", "1080"]
