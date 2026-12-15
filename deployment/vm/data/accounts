@@ -62,7 +62,9 @@ TABLES=(
   "packages_v0|user_id = :'a' OR author_id = :'a'"
   "canvases|account_id = :'a'"
   "toplevel_oplists|canvas_id IN (SELECT id FROM ac)"
-  "user_data|account_id = :'a' OR canvas_id = ANY(ARRAY(SELECT id FROM ac))"  # not IN (…): with OR, that reads all of user_data
+  # :'cids' is the account's canvas ids as a literal array (prelude): with IN (SELECT …) or
+  # ANY(ARRAY(SELECT …)) Postgres can't see how few there are and may read all of user_data
+  "user_data|account_id = :'a' OR canvas_id = ANY(:'cids'::uuid[])"
   "secrets|canvas_id IN (SELECT id FROM ac)"
   "static_asset_deploys|canvas_id IN (SELECT id FROM ac)"
   "scheduling_rules|canvas_id IN (SELECT id FROM ac)"
@@ -84,7 +86,10 @@ columns() {
 
 valid_user() { [[ $1 =~ ^[a-z0-9_-]+$ ]] || { echo "bad username: $1" >&2; exit 2; }; }
 account_id() { psql_db "$DB" -v u="$1" <<<"SELECT id FROM accounts WHERE username = :'u'"; }
-prelude() { echo "CREATE TEMP TABLE ac AS SELECT id, name FROM canvases WHERE account_id = '$1';"; }
+prelude() {
+  echo "CREATE TEMP TABLE ac AS SELECT id, name FROM canvases WHERE account_id = '$1';"
+  printf '%s\n' "SELECT '{' || coalesce(string_agg(id::text, ','), '') || '}' AS cids FROM ac \\gset"
+}
 
 counts_sql() {  # one line per table: name|count, for account $1, against whatever DB it runs in
   local a=$1 t w
@@ -216,7 +221,7 @@ DELETE FROM static_asset_deploys WHERE canvas_id IN (SELECT id FROM ac);
 DELETE FROM secrets             WHERE canvas_id IN (SELECT id FROM ac);
 DELETE FROM custom_domains      WHERE canvas IN (SELECT name FROM ac);
 DELETE FROM toplevel_oplists    WHERE canvas_id IN (SELECT id FROM ac);
-DELETE FROM user_data           WHERE account_id = '$a' OR canvas_id = ANY(ARRAY(SELECT id FROM ac));
+DELETE FROM user_data           WHERE account_id = '$a' OR canvas_id = ANY(:'cids'::uuid[]);
 DELETE FROM canvases            WHERE account_id = '$a';
 DELETE FROM registered_tunnelhosts WHERE user_id = '$a';
 DELETE FROM packages_v0         WHERE user_id = '$a' OR author_id = '$a';
