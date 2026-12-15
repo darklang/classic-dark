@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016  # $POSTGRES_* in single quotes expand inside the postgres container
+# host/db-roles: the database roles the servers use, so none of them runs as the Postgres superuser.
+#
+#   dark_app     apiserver, bwdserver, queueworker, cronchecker: read and write the rows of every
+#                table. No DDL, and none of a superuser's powers (COPY ... PROGRAM, reading the
+#                server's files, changing roles or settings).
+#   domaincheck  domaincheck: read custom_domains and canvases.
+#
+# The superuser (POSTGRES_USER in env/secrets.env) stays with what needs it: migrations (exechost,
+# which host/deploy runs before any server is replaced) and the ops scripts in host/ and data/,
+# which connect through the postgres container's local socket.
+#
+# The passwords are generated here on the first run and kept in env/db-app.env and
+# env/db-domaincheck.env (mode 600, git-ignored). Only this VM's containers use them, so they aren't
+# in Secret Manager; a new VM gets new ones. env/db-app.env also blanks the superuser's credentials,
+# which the servers would otherwise see through env/secrets.env. The files are replaced only after
+# Postgres has the passwords, so a failed run never hands the containers a login that doesn't work.
+# Idempotent: host/up and host/deploy run it every time. It creates missing roles, sets the
+# passwords, and repeats the grants (e.g. after a restore with --no-acl). Tables that later
+# migrations create get the same grants automatically.
+set -euo pipefail
+cd "$(dirname "$0")/.." || exit 1
+C=(docker compose -p classic --env-file images.env)
+
+# password <file> <var>: the password <file> already holds, or a new one.
+password() {
+  local pw
+  pw=$(sed -n "s/^$2=//p" "$1" 2>/dev/null | head -1)
+  [[ $pw =~ ^[A-Za-z0-9]{40}$ ]] || pw=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 40 || true)
+  echo "$pw"
+}
+app_pw=$(password env/db-app.env DARK_CONFIG_DB_PASSWORD)
+dc_pw=$(password env/db-domaincheck.env PGPASSWORD)
+[[ $app_pw =~ ^[A-Za-z0-9]{40}$ && $dc_pw =~ ^[A-Za-z0-9]{40}$ ]] \
+  || { echo "db-roles: couldn't generate the passwords" >&2; exit 1; }
+
+"${C[@]}" up -d --no-deps postgres >/dev/null 2>&1
+# Up to 10 minutes: after a crash, Postgres replays its log before accepting connections.
+for _ in $(seq 1 300); do
+  "${C[@]}" exec -T postgres sh -c 'pg_isready -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"' 2>/dev/null && break
+  sleep 2
+done
+
+# One transaction, so a failure changes nothing (the files below then keep matching the roles).
+# The passwords go in on stdin (psql variables), never on a command line.
+{
+  printf '\\set app_pw %s\n\\set dc_pw %s\n' "$app_pw" "$dc_pw"
+  cat <<'SQL'
+SELECT format('CREATE ROLE %I', r) FROM unnest(ARRAY['dark_app', 'domaincheck']) AS r
+ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) \gexec
+ALTER ROLE dark_app    LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_pw';
+ALTER ROLE domaincheck LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'dc_pw';
+GRANT USAGE ON SCHEMA public TO dark_app, domaincheck;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO dark_app;
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO dark_app;
+-- Tables and sequences that migrations (run as the superuser) create later.
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO dark_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO dark_app;
+-- (A new VM's database is empty until it's filled from a backup or replication.)
+SELECT format('GRANT SELECT ON %I TO domaincheck', t) FROM unnest(ARRAY['custom_domains', 'canvases']) AS t
+ WHERE to_regclass(format('public.%I', t)) IS NOT NULL \gexec
+SQL
+} | "${C[@]}" exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -1 -qX >/dev/null'
+
+# write <file>: stdin into <file> (mode 600). An unchanged file is left alone, so compose doesn't
+# recreate the containers that use it.
+write() {
+  (umask 077; cat > "$1.tmp")
+  if cmp -s "$1.tmp" "$1"; then rm "$1.tmp"; else mv "$1.tmp" "$1"; fi
+}
+write env/db-app.env <<ENV
+# Written by host/db-roles. The servers' database login (dark_app), and blanks for the superuser's
+# credentials that env/secrets.env also holds, so that no server sees them.
+DARK_CONFIG_DB_USER=dark_app
+DARK_CONFIG_DB_PASSWORD=$app_pw
+PGUSER=dark_app
+PGPASSWORD=$app_pw
+POSTGRES_USER=
+POSTGRES_PASSWORD=
+ENV
+write env/db-domaincheck.env <<ENV
+# Written by host/db-roles. domaincheck's database login (read-only).
+PGUSER=domaincheck
+PGPASSWORD=$dc_pw
+ENV
+echo "db-roles: dark_app and domaincheck ready"

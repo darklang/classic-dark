@@ -30,6 +30,7 @@ caddyfile_before=$(git rev-parse --verify --quiet HEAD:deployment/vm/caddy/Caddy
 git checkout --quiet --detach "$COMMIT"
 cd /mnt/classic/vm
 host/configure                # the VM's own settings (units, SSH, sudo, updates), as of this commit
+host/db-roles                 # the servers' database roles (not the superuser), before anything restarts
 previous=$(sed -n 's/^VERSION=//p' images.env)
 sed -i "s/^VERSION=.*/VERSION=${COMMIT:0:12}/" images.env
 C="docker compose -p classic --env-file images.env"

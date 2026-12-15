@@ -38,7 +38,7 @@ Each VM has its own (`<vm>-…`), readable only by that VM's service account.
 
 | Secret | Becomes | Holds |
 |---|---|---|
-| `classic-secrets-env` | `env/secrets.env` | Rollbar, Honeycomb and Pub/Sub credentials, Soketi's key and secret (as `DARK_CONFIG_PUSHER_*`), the database user and password (for Postgres, the servers and domaincheck). Template: `env/secrets.env.example` |
+| `classic-secrets-env` | `env/secrets.env` | Rollbar, Honeycomb and Pub/Sub credentials, Soketi's key and secret (as `DARK_CONFIG_PUSHER_*`), the database superuser and its password (Postgres, migrations, ops scripts). Template: `env/secrets.env.example` |
 | `classic-soketi-env` | `env/soketi.env` | Soketi's app id, key and secret (must match the `DARK_CONFIG_PUSHER_*` values). Template: `env/soketi.env.example` |
 | `classic-clouddns-dns01` | `secrets/clouddns-dns01.json` | the Cloud DNS service-account key Caddy uses for wildcard certificates |
 | `classic-flags-json` | `flags/flags.json` | feature flags (below) |
@@ -48,6 +48,11 @@ To change one: `gcloud secrets versions add <name> --data-file=<file>`, then on 
 `up` or deploy, so changing `env/secrets.env` restarts Postgres (about a minute without the
 database): do it at a quiet time. Postgres reads its password only when its data is
 first created; to change the database password later, change it in Postgres too (`ALTER USER`).
+
+The servers and domaincheck don't use that superuser: they use their own roles, `dark_app` and
+`domaincheck`, which `host/db-roles` creates, with passwords it generates into `env/db-app.env`
+and `env/db-domaincheck.env` (on the VM only; not in Secret Manager). host/up and host/deploy run
+it every time. To change those passwords, delete the two files and run `host/db-roles && host/up`.
 
 ## Feature flags: `flags/flags.json`
 

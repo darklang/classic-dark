@@ -76,6 +76,11 @@ account can read only its own secrets and write only its own backup bucket.
 The servers run read-only, with no Linux capabilities (cronchecker excepted: its entrypoint
 needs sudo), and each container's logs are capped at 250 MB.
 
+None of the servers uses the Postgres superuser (`host/db-roles`): they connect as `dark_app`,
+which can read and write rows but not change tables, roles or settings, run programs or read the
+server's files. domaincheck connects as `domaincheck`, which can only read `custom_domains` and
+`canvases`. The superuser is left to migrations (exechost) and the ops scripts.
+
 ## Data and durability (production)
 
 - Postgres's data is on a separate persistent disk (`classic-data2`, attached as device `classic-data` and mounted at `/mnt/classic`),
