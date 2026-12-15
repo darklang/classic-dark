@@ -38,6 +38,9 @@ for p in "${pinned[@]}"; do
   echo "$holder holds tunnel2's $ip on $net: moving it to $free"
   docker network disconnect "$net" "$holder" && docker network connect --ip "$free" "$net" "$holder"
 done
+# The servers' and domaincheck's database roles and their env files (env/db-*.env). If it fails
+# (Postgres still recovering?), start anyway: the roles and files from the last run still work.
+host/db-roles || echo "host/db-roles failed: starting with the existing roles" >&2
 edge=(caddy domaincheck)
 if [[ -e state/no-edge ]]; then "${C[@]}" stop "${edge[@]}"; edge=(); fi
 if [[ -e state/standby ]]; then

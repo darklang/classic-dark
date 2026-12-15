@@ -9,7 +9,9 @@
 
 x-fsharp: &fsharp
   restart: unless-stopped
-  env_file: [env/app.env, env/secrets.env]
+  # env/db-app.env (host/db-roles) comes last: the servers connect as dark_app, which can read and
+  # write rows but isn't a superuser. exechost overrides this to keep the superuser for migrations.
+  env_file: [env/app.env, env/secrets.env, env/db-app.env]
   environment:
     DARK_CONFIG_DB_HOST: postgres
     # Workstation GC: ~2/3 less memory than .NET's server GC, plenty fast at our load
@@ -57,7 +59,7 @@ services:
     # Caddy's on-demand TLS "ask" endpoint: only issue certs for hosts in custom_domains.
     build: { context: ./domaincheck, network: host }
     restart: unless-stopped
-    env_file: [env/secrets.env]
+    env_file: [env/db-domaincheck.env]   # only its read-only login (host/db-roles), no other secrets
     environment:
       PGHOST: postgres
       PGDATABASE: ${DB_NAME:-postgres}
@@ -131,6 +133,7 @@ services:
   exechost:
     # Ops shell: `docker compose exec exechost ./app/ExecHost migrations run`
     <<: *fsharp
+    env_file: [env/app.env, env/secrets.env]   # the superuser: migrations create and change tables
     image: ${REGISTRY}/gcp-exechost:${VERSION:?set VERSION (images.env)}
     command: ["sleep", "infinity"]
     networks: [backend, egress-apps]

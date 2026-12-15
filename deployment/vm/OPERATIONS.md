@@ -90,7 +90,8 @@ dc stop apiserver bwdserver queueworker cronchecker
 gcloud storage cp gs://dark-classic-db-backups/<file>.dump /mnt/classic/restore.dump
 dc cp /mnt/classic/restore.dump postgres:/tmp/restore.dump
 dc exec postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists -j 4 /tmp/restore.dump'
-dc up -d && scripts/maintenance off
+host/db-roles   # the servers' grants (dark_app, domaincheck), in case the dump didn't carry them
+host/up && scripts/maintenance off
 ```
 
 **Restore from a snapshot** (also how to recover from a broken VM): create a disk from the

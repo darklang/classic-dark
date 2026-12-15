@@ -3,6 +3,7 @@ images.env
 secrets/*
 !secrets/.gitkeep
 env/soketi.env
+env/db-*.env
 state/*
 !state/.gitkeep
 flags/flags.json
