@@ -142,8 +142,22 @@ static.darklang.com {
 darksa.com, *.darksa.com, darkstaticassets.com, *.darkstaticassets.com {
 	import maintenance
 	import wildcard_dns
-	rewrite * /dark-static-assets{uri}
+	# Behave like the bucket's website config (mainPageSuffix index.html), which the old load
+	# balancer applied: a folder URL serves its index.html, a deploy's base URL without the slash
+	# redirects to it, and the bare root and missing files are plain 404s rather than a bucket
+	# listing or a Cloud Storage XML error.
+	@root path /
+	respond @root 404
+	@deployroot path_regexp ^/[^/]+/[^/.]+$
+	redir @deployroot {path}/index.html 301
+	@bucket not path /
+	rewrite @bucket /dark-static-assets{uri}
+	uri path_regexp ^(/dark-static-assets/.+)/$ $1/index.html
 	reverse_proxy https://storage.googleapis.com {
 		header_up Host storage.googleapis.com
+		@missing status 404
+		handle_response @missing {
+			respond 404
+		}
 	}
 }
