@@ -183,6 +183,12 @@ everything. The old disk is left detached and untouched as the way back. Dec 202
 | Google's host maintenance | none: the VM live-migrates (`onHostMaintenance=MIGRATE`) |
 | Reboot | 2–3 min. Security updates install daily (unattended-upgrades); when one needs a reboot, the VM reboots at 4am EST (09:00 UTC, `host/configure`). By hand: `sudo systemctl reboot` |
 | `postgresql.conf` change | ~5–10 s (`dc up -d --force-recreate postgres`) |
+| Postgres update | ~5–10 s, on the next deploy (see below) |
+
+**Postgres updates.** `compose.yml` pins the Postgres image by digest, so deploys never restart
+the database on their own. To take a newer 16.x build, get its digest
+(`docker buildx imagetools inspect postgres:16`), put it in `compose.yml`, and merge: the deploy
+recreates Postgres (~5–10 s). A major version (17) needs a dump and restore instead.
 
 After a reboot, check `dc ps` and `migrate/vm-smoke.sh <user>`. The VM is protected against
 deletion (`--deletion-protection`; turn it off first to delete it on purpose).
