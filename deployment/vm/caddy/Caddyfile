@@ -38,8 +38,10 @@
 	}
 }
 
-# Certificates through Cloud DNS (DNS-01): issued before DNS points at the VM, so there's no gap at
-# the cutover. A name whose _acme-challenge is a CNAME elsewhere can't use this.
+# Certificates through Cloud DNS (DNS-01), for the wildcards and the names next to them. Not for
+# darklang.com's names: they get theirs over HTTP, so Caddy's DNS key needs no access to that zone
+# (its mail and verification records). A name whose _acme-challenge is a CNAME elsewhere can't
+# use this.
 (wildcard_dns) {
 	tls {
 		dns googleclouddns {
@@ -58,14 +60,12 @@
 www.darklang.com {
 	import maintenance
 	import security_headers
-	import wildcard_dns
 	redir https://darklang.com{uri} 301
 }
 
 darklang.com {
 	import maintenance
 	import security_headers
-	import wildcard_dns
 	request_body {
 		max_size 100MB
 	}
@@ -129,7 +129,6 @@ https:// {
 # Editor assets (CI uploads to gs://darklang-static-assets). The bucket must allow public reads.
 static.darklang.com {
 	import maintenance
-	import wildcard_dns
 	rewrite * /darklang-static-assets{uri}
 	reverse_proxy https://storage.googleapis.com {
 		header_up Host storage.googleapis.com
