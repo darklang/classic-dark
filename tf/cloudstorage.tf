@@ -43,18 +43,7 @@ resource "google_storage_bucket" "dark_static_assets" {
   }
 }
 
-# Dev-environment bucket for testing static assets on darklang-classic
-resource "google_storage_bucket" "dark_static_assets_dev" {
-  force_destroy            = false
-  location                 = "US"
-  name                     = "dark-static-assets-dev"
-  project                  = local.project_name
-  public_access_prevention = "inherited"
-  storage_class            = "STANDARD"
-  website {
-    not_found_page = "404.html"
-  }
-}
+# dark-static-assets-dev (a 2019 test bucket) was deleted on 2026-12-15.
 
 # Bucket for static assets for the old editor (darklang-classic)
 resource "google_storage_bucket" "darklang_static_assets" {

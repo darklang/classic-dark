@@ -2,8 +2,9 @@
 
 _Note: this is about how we store assets for darklang.com, not how customers use assets (though we should move to using the customer solution)_
 
-We're storing static assets in a google backend bucket now, which is then
-fronted by a gcloud loadbalancer (which does the CDN work).
+They live in the `darklang-static-assets` bucket. Caddy on the VM serves them at
+static.darklang.com (`deployment/vm/caddy/Caddyfile`); there's no CDN in front any more (the
+Google load balancers were deleted on 2026-12-15).
 
 Of note:
 
