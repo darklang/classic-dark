@@ -33,7 +33,7 @@
 | exechost | idle; `docker compose exec` into it for ops commands | `…/gcp-exechost` |
 | tunnel2 | the only network path user code has: a SOCKS5 proxy (microsocks), unprivileged | `…/tunnel2` |
 | soketi | real-time updates in the editor (replaces Pusher): a Pusher-compatible websocket server | `quay.io/soketi/soketi` |
-| postgres | all data: canvases, code, traces, queue, crons, accounts | `postgres:16` |
+| postgres | all data: canvases, code, traces, queue, crons, accounts | `postgres:16`, pinned by digest |
 
 Outside the machine: Google Pub/Sub, used only to wake the queueworker (the
 events themselves are in Postgres, and a restarted worker re-sends wake-ups for anything
