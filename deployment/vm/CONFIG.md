@@ -40,7 +40,7 @@ Each VM has its own (`<vm>-…`), readable only by that VM's service account.
 |---|---|---|
 | `classic-secrets-env` | `env/secrets.env` | Rollbar, Honeycomb and Pub/Sub credentials, Soketi's key and secret (as `DARK_CONFIG_PUSHER_*`), the database superuser and its password (Postgres, migrations, ops scripts). Template: `env/secrets.env.example` |
 | `classic-soketi-env` | `env/soketi.env` | Soketi's app id, key and secret (must match the `DARK_CONFIG_PUSHER_*` values). Template: `env/soketi.env.example` |
-| `classic-clouddns-dns01` | `secrets/clouddns-dns01.json` | the Cloud DNS service-account key Caddy uses for wildcard certificates |
+| `classic-clouddns-dns01` | `secrets/clouddns-dns01.json` | the Cloud DNS service-account key Caddy uses for wildcard certificates (it can edit records in builtwithdark.com, darkcustomdomain.com, darksa.com and darkstaticassets.com only; not darklang.com) |
 | `classic-flags-json` | `flags/flags.json` | feature flags (below) |
 
 To change one: `gcloud secrets versions add <name> --data-file=<file>`, then on the VM
