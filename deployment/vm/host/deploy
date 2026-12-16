@@ -53,6 +53,10 @@ if [[ ! -e state/standby && ! -e state/no-edge ]]; then
     echo "deploy of ${COMMIT:0:12} stopped; still on $previous" >&2; exit 1
   done
 fi
+# tunnel2 gets a new image every deploy. Replaced in the same `up` as queueworker and cronchecker,
+# which depend on it, it stays down until they've stopped (up to their 35 s grace period), and
+# all user code's outgoing HTTP fails meanwhile. Replaced alone first, it's back within a second.
+[[ -e state/standby ]] || $C up -d --no-deps tunnel2
 host/up                     # the rest (queueworker, cronchecker, ...); in standby only caddy/postgres/domaincheck
 host/firewall.sh
 # Caddy reads its config once; reload it (no downtime) if this commit changed the Caddyfile.
