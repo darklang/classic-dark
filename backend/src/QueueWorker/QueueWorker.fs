@@ -318,6 +318,11 @@ let run () : Task<unit> =
         // continue
         let e = (PageableException("Unhandled exception bubbled to run", [], e))
         Rollbar.sendException None [] e
+
+    // Stopping: give running events up to 25 s to finish (compose allows 35 s)
+    let deadline = System.DateTime.UtcNow.AddSeconds 25.0
+    while semaphore.CurrentCount < initialCount && System.DateTime.UtcNow < deadline do
+      do! Task.Delay 100
   }
 
 
@@ -360,7 +365,7 @@ let main _ : int =
 
     // Called if k8s tells us to stop
     let shutdownCallback () =
-      Telemetry.addEvent "shutting down" []
+      print "Stopping (signal)" // not Telemetry: no current span on this thread
       shouldShutdown <- true
 
     // Set up healthchecks and shutdown with k8s

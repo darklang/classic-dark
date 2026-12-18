@@ -7,6 +7,16 @@
 # the Google load balancers, Cloud SQL and its proxy sidecars.
 # See README.md for the network/security model.
 
+# Server health checks. Each one starts a process (curl) in the container and runs a database
+# query; every 15 s, that was about half of the servers' CPU when idle. Now every 2 s while
+# starting (so host/roll and host/deploy see a new server healthy sooner than before), then
+# once a minute. Nothing restarts a server on a failed check; `dc ps` shows it.
+x-health: &health
+  interval: 60s
+  timeout: 5s
+  start_period: 60s
+  start_interval: 2s
+
 x-fsharp: &fsharp
   restart: unless-stopped
   # env/db-app.env (host/db-roles) comes last: the servers connect as dark_app, which can read and
@@ -18,6 +28,13 @@ x-fsharp: &fsharp
     # (measured in load tests, Dec 2026).
     DOTNET_gcServer: "0"
     DOTNET_gcConcurrent: "1"
+    # A fixed 6 MB gen0 budget. By default .NET sizes it from the CPU's L3 cache; on cloud
+    # CPUs (tens of MB of L3) that costs each server tens of MB more memory, for a few
+    # percent less CPU under load at most.
+    DOTNET_GCgen0size: "0x600000"
+    # No profile-guided re-JIT: ~15% less memory per server and a third less CPU at startup,
+    # for ~3% more CPU only under sustained heavy load (load tests, Dec 2026).
+    DOTNET_TieredPGO: "0"
   read_only: true
   tmpfs:
     - /home/dark/gcp-rundir:uid=1000,gid=1000,mode=0755
@@ -92,9 +109,7 @@ services:
     networks: [edge, backend, tunnel, egress-apps]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:9002/k8s/readinessProbe"]
-      interval: 15s
-      timeout: 5s
-      start_period: 60s
+      <<: *health
 
   bwdserver:
     <<: *fsharp
@@ -102,9 +117,7 @@ services:
     networks: [edge, backend, tunnel, egress-apps]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:11002/k8s/readinessProbe"]
-      interval: 15s
-      timeout: 5s
-      start_period: 60s
+      <<: *health
 
   queueworker:
     <<: *fsharp
@@ -112,9 +125,7 @@ services:
     networks: [backend, tunnel, egress-apps]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:13002/k8s/readinessProbe"]
-      interval: 15s
-      timeout: 5s
-      start_period: 60s
+      <<: *health
 
   cronchecker:
     # Must be exactly one instance (enqueueing isn't locked).
@@ -126,9 +137,7 @@ services:
     networks: [backend, tunnel, egress-apps]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:12002/k8s/readinessProbe"]
-      interval: 30s
-      timeout: 5s
-      start_period: 60s
+      <<: *health
 
   exechost:
     # Ops shell: `docker compose exec exechost ./app/ExecHost migrations run`
@@ -136,6 +145,7 @@ services:
     env_file: [env/app.env, env/secrets.env]   # the superuser: migrations create and change tables
     image: ${REGISTRY}/gcp-exechost:${VERSION:?set VERSION (images.env)}
     command: ["sleep", "infinity"]
+    init: true   # sleep as PID 1 ignores SIGTERM: stopping waited 35 s, then killed it
     networks: [backend, egress-apps]
 
   # ---------------------------------------------------------------- user-code egress
@@ -176,9 +186,12 @@ services:
     networks: [backend]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
-      interval: 10s
+      # Like x-health: every second while starting (the servers wait for it), then once a minute
+      interval: 60s
       timeout: 5s
-      retries: 10
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
     stop_grace_period: 60s
     logging: *logging
 

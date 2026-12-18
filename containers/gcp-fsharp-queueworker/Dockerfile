@@ -15,4 +15,4 @@ RUN ./scripts/devcontainer/_create-app-directories
 COPY --chown=dark:dark backend/Build/out/QueueWorker/Release/net10.0/linux-x64/publish/* app/
 RUN ./scripts/linting/_check-linked-libs app/QueueWorker
 
-CMD ./app/QueueWorker
+CMD ["./app/QueueWorker"]

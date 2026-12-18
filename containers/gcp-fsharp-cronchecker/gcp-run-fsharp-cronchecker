@@ -9,4 +9,4 @@ sudo chown dark "$DARK_CONFIG_RUNDIR"
 ./scripts/devcontainer/_create-app-directories
 
 echo "Starting cronchecker"
-./app/CronChecker
+exec ./app/CronChecker

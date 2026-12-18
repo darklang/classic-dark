@@ -13,4 +13,4 @@ COPY --chown=dark:dark backend/Build/out/CronChecker/Release/net10.0/linux-x64/p
 
 RUN ./scripts/linting/_check-linked-libs app/CronChecker
 
-CMD "./gcp-run-fsharp-cronchecker"
+CMD ["./gcp-run-fsharp-cronchecker"]

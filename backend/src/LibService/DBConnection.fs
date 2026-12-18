@@ -6,7 +6,10 @@ open Npgsql.FSharp
 let connectionString =
 
   let maxPoolSize = int (float Config.pgPoolSize * 1.5)
-  let minPoolSize = int (float Config.pgPoolSize * 0.5)
+  // Npgsql closes connections idle for 5 minutes, down to this many. Each one is a
+  // Postgres process holding a few MB; at 10 per server (half the pool size), any busy
+  // moment left dozens of them open for good on our one machine.
+  let minPoolSize = 1
 
   Sql.host Config.pgHost
   |> Sql.port 5432

@@ -45,7 +45,7 @@ let main _ : int =
 
     // This fn is called if k8s tells us to stop
     let shutdownCallback () =
-      Telemetry.addEvent "Shutting down" []
+      print "Stopping (signal)" // not Telemetry: no current span on this thread
       shouldShutdown <- true
 
     // Set up healthchecks and shutdown with k8s
