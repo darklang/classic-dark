@@ -51,6 +51,11 @@ load_site() {
   for h in "$EDITOR_HOST" "$STATIC_HOST" "$APPS_HOST" "$ASSETS_HOST"; do
     echo "$h" | grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' || die "not a lowercase hostname: $h"
   done
+  # The editor's session cookie goes to the editor's host and its subdomains: users' code
+  # (canvases, static assets) must not be served there
+  for h in "$APPS_HOST" "$ASSETS_HOST"; do
+    case $h in "$EDITOR_HOST" | *".$EDITOR_HOST") die "$h can't be $EDITOR_HOST or under it" ;; esac
+  done
   export MODE SCHEME USE_HTTPS WS_SCHEME HTTP_PORT HTTPS_PORT BIND_ADDRESS PORT_SUFFIX ACME_EMAIL ACME_CA \
     EDITOR_HOST STATIC_HOST APPS_HOST ASSETS_HOST
   # The compose project; host/db-roles and data/* read the same variables
@@ -170,6 +175,7 @@ cmd_import() {
   dir=$(mktemp -d); IMPORT_DIR=$dir
   trap 'rm -rf "$IMPORT_DIR"' EXIT
   tar -xf "$f" -C "$dir"
+  [ -z "$(find "$dir" -type l)" ] || die "$f holds symbolic links: not importing it"
   u=$(sed -n 's/.*"username": *"\([a-z0-9_-]*\)".*/\1/p' "$dir/manifest.json" | head -1)
   a=$(sed -n 's/.*"account_id": *"\([0-9a-f-]*\)".*/\1/p' "$dir/manifest.json" | head -1)
   [ -n "$u" ] && [ -n "$a" ] && [ -f "$dir/$u.sql.gz" ] || die "$f isn't an account export"
@@ -215,10 +221,17 @@ UPDATE accounts SET keep_active = true, admin = false WHERE id = '$a';
 UPDATE canvases SET keep_active = true WHERE account_id = '$a';
 SQL
   } | psql_ -1 > /dev/null || die "not imported (nothing was changed)"
-  if [ -d "$dir/static-assets" ]; then
-    cp -R "$dir/static-assets/." "$HERE/static-assets/"
-    chmod -R a+rX "$HERE/static-assets"
-  fi
+  # Static assets: only the folders of this account's canvases (<apphash>, see StaticAssets.fs)
+  local salt c h
+  salt=$(sed -n 's/^DARK_CONFIG_STATIC_ASSETS_SALT_SUFFIX=//p' "$VM/env/app.env")
+  for c in $(psql_ -c "SELECT name FROM canvases WHERE account_id = '$a'"); do
+    h=$(printf '%s' "${c}SOME SALT HERE$salt" | openssl dgst -sha1 -binary | openssl base64 \
+      | tr '+/' '-_' | tr -d '=' | tr '[:upper:]' '[:lower:]' | cut -c1-63)
+    if [ -d "$dir/static-assets/$h" ]; then
+      cp -R "$dir/static-assets/$h" "$HERE/static-assets/"
+      chmod -R a+rX "$HERE/static-assets/$h"
+    fi
+  done
   # Queued events need a wake-up, which the queue worker sends when it starts
   dc restart queueworker > /dev/null
   echo "Imported $u ($(gunzip -c "$dir/$u.sql.gz" | grep -c '' | tr -d ' ') lines of data)."

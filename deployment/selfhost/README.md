@@ -9,7 +9,7 @@ on one machine. It's production's stack (`deployment/vm`), configured for your h
 
 - Docker with Compose 2.24 or newer and BuildKit (Docker Engine on Linux, or Docker Desktop on
   macOS or Windows), 4 GB of memory for Docker (8 GB to build), 20 GB of disk.
-- `bash`, `git`, `curl`. On Windows, use a WSL2 shell, and clone into WSL's own filesystem (not
+- `bash`, `git`, `curl`, `openssl`. On Windows, use a WSL2 shell, and clone into WSL's own filesystem (not
   `/mnt/c`).
 - For a server: a domain whose DNS you control, and ports 80 and 443 reachable from the internet.
 
@@ -100,6 +100,11 @@ role that can't change tables. User code reaches the network only through `tunne
 that filters its own traffic: the public internet only, not private or link-local addresses
 (other containers, Postgres, cloud metadata servers, your LAN) and this server's public address
 only on ports 80 and 443. The servers themselves have no internet access at all.
+
+Canvases run your users' code, so they're never served under the editor's hostname (`selfhost`
+refuses such settings). Canvases on the same domain as the editor (the defaults) can still set
+cookies for the whole domain; if your users don't trust each other, put `APPS_HOST` and
+`ASSETS_HOST` on a domain of their own, as darklang.com does with builtwithdark.com.
 
 ## Upgrades
 
