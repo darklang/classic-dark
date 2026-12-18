@@ -186,9 +186,12 @@ services:
     networks: [backend]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
-      interval: 10s
+      # Like x-health: every second while starting (the servers wait for it), then once a minute
+      interval: 60s
       timeout: 5s
-      retries: 10
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
     stop_grace_period: 60s
     logging: *logging
 
