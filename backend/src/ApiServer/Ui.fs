@@ -20,6 +20,13 @@ module Session = LibBackend.Session
 module Account = LibBackend.Account
 module LD = LibService.LaunchDarkly
 
+/// Where the editor's Logout link goes (see Login.logout)
+let logoutUrl : string =
+  if Config.useLoginDarklangComForLogin then
+    "https://login.darklang.com/logout"
+  else
+    "/logout"
+
 /// Loads the Admin UI HTML template
 ///
 /// Handles the replacement of known used variables
@@ -40,6 +47,7 @@ let adminUiTemplate : Lazy<string> =
        .Replace("{{ROLLBARCONFIG}}", Config.rollbarJs)
        .Replace("{{PUSHERCONFIG}}", LibBackend.Pusher.jsConfigString)
        .Replace("{{USER_CONTENT_HOST}}", Config.bwdServerContentHost)
+       .Replace("{{LOGOUT_URL}}", logoutUrl)
        .Replace("{{BUILD_HASH}}", LibService.Config.buildHash))
 
 let hashedFilename (filename : string) (hash : string) : string =

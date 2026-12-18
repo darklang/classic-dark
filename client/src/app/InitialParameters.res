@@ -10,6 +10,7 @@ type t = {
   csrfToken: string,
   buildHash: string,
   username: string,
+  logoutUrl: string,
 }
 
 let fromString = (strJ: string): t => {
@@ -23,5 +24,6 @@ let fromString = (strJ: string): t => {
     csrfToken: field("csrfToken", string, j),
     buildHash: field("buildHash", string, j),
     username: field("username", string, j),
+    logoutUrl: field("logoutUrl", string, j),
   }
 }

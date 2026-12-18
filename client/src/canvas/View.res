@@ -573,7 +573,7 @@ let accountView = (m: model): Html.html<msg> => {
   )
 
   let logout = Html.a(
-    list{tw(accountActionBtnStyle), Attrs.href("https://login.darklang.com/logout")},
+    list{tw(accountActionBtnStyle), Attrs.href(m.logoutUrl)},
     list{Html.text("Logout")},
   )
 

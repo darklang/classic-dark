@@ -425,6 +425,7 @@ setTimeout(function () {
     csrfToken: csrfToken,
     buildHash: buildHash,
     username: username,
+    logoutUrl: logoutUrl,
   });
   var urlParams = new URLSearchParams(window.location.search);
   var enableDebugger = urlParams.get("debugger");
