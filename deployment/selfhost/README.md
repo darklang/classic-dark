@@ -90,7 +90,8 @@ database logins (`env/db-*.env`). Nothing has a default password.
 ./selfhost exechost list-users
 ```
 
-Logins are limited to 10 failed attempts per address and 20 per username in 15 minutes.
+Failed logins are limited to 10 per address and 20 per username in 15 minutes (an address that
+has logged in to the account before isn't held to the second limit).
 
 ## Security
 
