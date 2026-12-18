@@ -22,6 +22,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.." || exit 1
 C=(docker compose -p classic --env-file images.env)
+host/postgres-env
 
 # password <file> <var>: the password <file> already holds, or a new one.
 password() {
