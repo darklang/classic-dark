@@ -19,7 +19,7 @@ while (($#)); do case $1 in
   *) echo "usage: $0 [--dry-run] [--only traces|crons] [--canvas <name>] [--minutes N]" >&2; exit 2 ;;
 esac; shift; done
 [[ $only =~ ^(all|traces|crons)$ && $minutes =~ ^[0-9]+$ && $canvas =~ ^[a-z0-9_-]*$ ]] || { echo "bad arguments" >&2; exit 2; }
-psql() { docker compose -p classic --env-file images.env exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -qtA "$@"' sh "$@"; }
+psql() { docker compose -p "${COMPOSE_PROJECT_NAME:-classic}" --env-file images.env exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -qtA "$@"' sh "$@"; }
 
 echo "gc: start $(date -u +%FT%TZ) dry_run=$dry only=$only canvas=${canvas:-all} minutes=$minutes"
 psql -v dry="$dry" -v only="$only" -v canvas="$canvas" -v minutes="$minutes" <<'SQL'

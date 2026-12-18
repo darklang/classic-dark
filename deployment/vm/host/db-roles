@@ -21,14 +21,14 @@
 # migrations create get the same grants automatically.
 set -euo pipefail
 cd "$(dirname "$0")/.." || exit 1
-C=(docker compose -p classic --env-file images.env)
+C=(docker compose -p "${COMPOSE_PROJECT_NAME:-classic}" --env-file images.env)
 host/postgres-env
 
 # password <file> <var>: the password <file> already holds, or a new one.
 password() {
   local pw
   pw=$(sed -n "s/^$2=//p" "$1" 2>/dev/null | head -1)
-  [[ $pw =~ ^[A-Za-z0-9]{40}$ ]] || pw=$(tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 40 || true)
+  [[ $pw =~ ^[A-Za-z0-9]{40}$ ]] || pw=$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 40 || true)
   echo "$pw"
 }
 app_pw=$(password env/db-app.env DARK_CONFIG_DB_PASSWORD)
