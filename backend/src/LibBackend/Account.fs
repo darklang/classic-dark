@@ -307,6 +307,11 @@ let listUsers () : Task<List<UserSummary>> =
 // version is libsodium-net
 // (https://github.com/tabrath/libsodium-core/blob/master/src/Sodium.Core/PasswordHash.cs).
 // The OCaml version used the argon2i versions under the hood, which we use explicitly in F#.
+/// Checked against when there's no account or it has no password, so that a wrong username
+/// takes as long as a wrong password (no telling which usernames exist by timing).
+let private dummyHash : Lazy<string> =
+  lazy (Sodium.PasswordHash.ArgonHashString(randomString 32))
+
 let authenticate
   (usernameOrEmail : string)
   (givenPassword : string)
@@ -317,15 +322,20 @@ let authenticate
   |> Sql.parameters [ "usernameOrEmail", Sql.string usernameOrEmail ]
   |> Sql.executeRowOptionAsync (fun read ->
     (read.string "username", read.string "password"))
-  |> Task.map (
-    Option.andThen (fun (username, password) ->
-      let dbHash = password |> Base64.decodeFromString |> UTF8.ofBytesWithReplacement
+  |> Task.map (fun row ->
+    let dbHash (password : string) =
+      password |> Base64.decodeFromString |> UTF8.ofBytesWithReplacement
 
-      if Sodium.PasswordHash.ArgonHashStringVerify(dbHash, givenPassword) then
+    match row with
+    | Some (username, password) when dbHash password <> "" ->
+      if Sodium.PasswordHash.ArgonHashStringVerify(dbHash password, givenPassword) then
         Some(username)
       else
-        None)
-  )
+        None
+    | _ ->
+      Sodium.PasswordHash.ArgonHashStringVerify(dummyHash.Force(), givenPassword)
+      |> ignore<bool>
+      None)
 
 let canAccessOperations (username : UserName.T) : Task<bool> = isAdmin username
 
