@@ -143,6 +143,18 @@ let canvasNameFromHost =
       ("some-canvas.darkcustomdomain.com", Bwd "some-canvas")
       ("www.microsoft.com", CustomDomain "www.microsoft.com") ]
 
+let canvasNameFromHostOnOtherDomain =
+  testMany
+    "canvasNameFromHost on another domain"
+    (canvasSourceFromHostIn "apps.example.com")
+    [ ("my-canvas.apps.example.com", Bwd "my-canvas")
+      ("a.b.apps.example.com", CustomDomain "a.b.apps.example.com")
+      ("apps.example.com", CustomDomain "apps.example.com")
+      ("my-canvas.otherapps.example.com",
+       CustomDomain "my-canvas.otherapps.example.com")
+      ("test.builtwithdark.com", Bwd "test")
+      ("www.microsoft.com", CustomDomain "www.microsoft.com") ]
+
 let tests =
   testList
     "routing"
@@ -154,4 +166,5 @@ let tests =
       filterMatchingPatternsBySpecificity
       filterInvalidHandlers
       filterMatchingHandlers
-      canvasNameFromHost ]
+      canvasNameFromHost
+      canvasNameFromHostOnOtherDomain ]

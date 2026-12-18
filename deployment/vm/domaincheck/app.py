@@ -1,6 +1,6 @@
 """Caddy on-demand TLS "ask" endpoint.
 
-GET /check?domain=<host>  ->  200 if <host> is in custom_domains, or (when APPS_HOST is set) is <canvas>.APPS_HOST for an existing canvas; else 404.
+GET /check?domain=<host>  ->  200 if <host> is in custom_domains, or (when APPS_HOST / ASSETS_HOST are set) is <canvas>.APPS_HOST or <canvas>.ASSETS_HOST for an existing canvas; else 404.
 Stops anyone from making Caddy request Let's Encrypt certs for arbitrary hostnames.
 Approvals are cached briefly; refusals aren't, so a new canvas works right away.
 """
@@ -14,6 +14,7 @@ import psycopg
 CACHE: dict[str, float] = {}
 TTL = 300
 APPS_HOST = os.environ.get("APPS_HOST", "").lower()
+ASSETS_HOST = os.environ.get("ASSETS_HOST", "").lower()  # customers' static assets
 
 
 def allowed(host: str) -> bool:
@@ -23,8 +24,9 @@ def allowed(host: str) -> bool:
     query, arg = "SELECT 1 FROM custom_domains WHERE host = %s", host
     if APPS_HOST and host == APPS_HOST:
         return True
-    if APPS_HOST and host.endswith("." + APPS_HOST):
-        query, arg = "SELECT 1 FROM canvases WHERE name = %s", host[: -len(APPS_HOST) - 1]
+    for parent in (APPS_HOST, ASSETS_HOST):
+        if parent and host.endswith("." + parent):
+            query, arg = "SELECT 1 FROM canvases WHERE name = %s", host[: -len(parent) - 1]
     with psycopg.connect(connect_timeout=5) as conn:  # PG* env vars
         ok = conn.execute(query, (arg,)).fetchone() is not None
     if ok:

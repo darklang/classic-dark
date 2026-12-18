@@ -189,4 +189,9 @@ let hashStaticFilenames = bool "DARK_CONFIG_HASH_STATIC_FILENAMES"
 
 let staticAssetsSaltSuffix = string "DARK_CONFIG_STATIC_ASSETS_SALT_SUFFIX"
 
+/// Customers' static assets are at <canvas>.<this host>/... (e.g. "assets.example.com", or
+/// "http://assets.localhost:8080"; https unless a scheme is given). Unset/"none": production's
+/// darksa.com and darkstaticassets.com.
+let staticAssetsHost = optionalEnv "DARK_CONFIG_STATIC_ASSETS_HOST"
+
 let useLoginDarklangComForLogin = bool "DARK_CONFIG_USE_LOGIN_DARKLANG_COM_FOR_LOGIN"
