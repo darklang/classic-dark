@@ -29,7 +29,8 @@ and `backend/src/LibBackend/Config.fs` list them all). Production's non-secret v
 | `DARK_CONFIG_ROLLBAR_*`, `_HONEYCOMB_*`, `_TELEMETRY_EXPORTER` | error reporting and traces |
 | `DARK_CONFIG_USE_LOGIN_DARKLANG_COM_FOR_LOGIN` | log in through login.darklang.com |
 
-`compose.yml` adds the database host and the .NET memory settings (`DOTNET_gcServer=0`).
+`compose.yml` adds the database host and the .NET memory settings (workstation GC, a fixed
+gen0 budget, no tiered PGO; the comments there say why).
 
 ## Secrets
 
