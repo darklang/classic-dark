@@ -1,1 +1,5 @@
 *Paket.Restore.targets eol=crlf
+# Scripts and configs that run in containers or bash: LF even on a Windows checkout
+deployment/** text=auto eol=lf
+containers/** text=auto eol=lf
+scripts/** text=auto eol=lf

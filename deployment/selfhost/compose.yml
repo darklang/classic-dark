@@ -1,0 +1,82 @@
+# Self-hosted install: production's stack (deployment/vm/compose.yml) with these changes.
+# Use it through ./selfhost, which sets the variables below from site.env.
+#  - Caddy: the stock image and deployment/selfhost/Caddyfile (your hostnames, a certificate per
+#    hostname on first visit, no DNS-provider credentials); the editor's files from this
+#    checkout's build instead of Dark's bucket
+#  - the queue in Postgres instead of Google Pub/Sub; no Rollbar, Honeycomb or other outside
+#    service (app.env), so the servers get no internet access at all (egress-apps is internal)
+#  - tunnel2 filters its own traffic (containers/tunnel2/isolated) instead of relying on
+#    production's host firewall, so its addresses aren't pinned
+# Everything else (read-only containers, no capabilities, internal networks, the servers' own
+# database role) is production's, unchanged.
+x-app: &app
+  env_file: !override [env/app.env, ../selfhost/app.env, env/secrets.env, env/db-app.env]
+  platform: linux/amd64   # the server images are amd64 (emulated on Apple silicon)
+  environment:
+    DARK_CONFIG_APISERVER_HOST: ${EDITOR_HOST}${PORT_SUFFIX}
+    DARK_CONFIG_APISERVER_STATIC_HOST: ${STATIC_HOST}${PORT_SUFFIX}
+    DARK_CONFIG_COOKIE_DOMAIN: ${EDITOR_HOST}
+    DARK_CONFIG_BWDSERVER_HOST: ${APPS_HOST}${PORT_SUFFIX}
+    DARK_CONFIG_STATIC_ASSETS_HOST: ${SCHEME}://${ASSETS_HOST}${PORT_SUFFIX}
+    DARK_CONFIG_PUBLIC_DOMAIN: ${APPS_HOST}
+    DARK_CONFIG_PUSHER_BROWSER_URL: ${WS_SCHEME}://${EDITOR_HOST}${PORT_SUFFIX}/pusher
+    DARK_CONFIG_USE_HTTPS: ${USE_HTTPS}
+
+services:
+  caddy:
+    build: !reset null
+    image: caddy:2.11.8
+    ports: !override
+      - "${BIND_ADDRESS}:${HTTP_PORT}:80"
+      - "${BIND_ADDRESS}:${HTTPS_PORT}:443"
+    volumes: !override
+      - ../selfhost/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../../backend/static:/srv/static:ro          # the editor's files (./selfhost build)
+      - ../selfhost/static-assets:/srv/static-assets:ro   # customers' files (./selfhost import)
+      - caddy-data:/data
+      - caddy-config:/config
+    environment: !override
+      MODE: ${MODE}
+      SCHEME: ${SCHEME}
+      ACME_EMAIL: ${ACME_EMAIL}
+      EDITOR_HOST: ${EDITOR_HOST}
+      STATIC_HOST: ${STATIC_HOST}
+      APPS_HOST: ${APPS_HOST}
+      ASSETS_HOST: ${ASSETS_HOST}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+
+  domaincheck:
+    environment:
+      APPS_HOST: ${APPS_HOST}
+      ASSETS_HOST: ${ASSETS_HOST}
+
+  apiserver: *app
+  bwdserver: *app
+  queueworker: *app
+  cronchecker: *app
+  exechost:
+    <<: *app
+    env_file: !override [env/app.env, ../selfhost/app.env, env/secrets.env]
+
+  tunnel2:
+    platform: linux/amd64
+    # Root only until its firewall is set, then microsocks as an unprivileged user with no
+    # capabilities (containers/tunnel2/isolated)
+    user: root
+    command: ["tunnel2-isolated"]
+    cap_add: [NET_ADMIN, SETUID, SETGID, SETPCAP]
+    tmpfs: [/run]
+    environment:
+      TUNNEL2_SELF: ${EDITOR_HOST} ${APPS_HOST}
+    networks: !override [tunnel, egress-tunnel]
+
+# Docker picks the subnets (production pins them for its host firewall)
+networks:
+  tunnel: { ipam: !reset { } }
+  egress-tunnel: { ipam: !reset { } }
+  egress-apps: { internal: true, ipam: !reset { } }
+  egress-edge: { ipam: !reset { } }

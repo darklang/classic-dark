@@ -5,7 +5,8 @@ domains, the queue and crons, runs on **one machine with docker compose**: Caddy
 the five F# servers, Postgres, and Soketi for the editor's live updates.
 
 It replaces the GKE cluster, Cloud SQL, the Google load balancers, Pusher and LaunchDarkly.
-A version that runs without Google Cloud, on a laptop or your own server, comes later.
+To run it yourself without Google Cloud, on a laptop or your own server, see
+[../selfhost/README.md](../selfhost/README.md): the same stack with a few overrides.
 
 ```
                  internet
