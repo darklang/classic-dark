@@ -924,10 +924,7 @@ let cookies =
       })
     [ (local,
        Some("test", pw),
-       (302,
-        Some
-          "max-age=604800; domain=darklang.localhost; path=/; samesite=lax; httponly",
-        Some "/a/test"))
+       (302, Some "max-age=604800; path=/; samesite=lax; httponly", Some "/a/test"))
       (local,
        Some("test", ""),
        (302, None, Some "/login?error=Invalid+username+or+password"))
@@ -939,7 +936,7 @@ let cookies =
        Some("test", pw),
        (302,
         // Prod would also have the secure header, but that's a config var so we don't have that here
-        Some "max-age=604800; domain=darklang.com; path=/; samesite=lax; httponly",
+        Some "max-age=604800; path=/; samesite=lax; httponly",
         Some "/a/test"))
       (prod,
        Some("test", ""),
