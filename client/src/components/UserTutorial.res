@@ -64,7 +64,7 @@ let generateTutorialContent = (tutorialStep: step, username: string): Tutorial.t
       details: Some(list{"To help you continue to learn, we've created a sample CRUD app canvas."}),
       action: Some(
         "Open CRUD app canvas",
-        ToolTipMsg(OpenLink("https://darklang.com/a/" ++ (username ++ "-crud"))),
+        ToolTipMsg(OpenLink("/a/" ++ (username ++ "-crud"))),
       ),
       align: Right,
       tipAlignment: %twc("top-3.5 -left-1 bottom-6"),

@@ -73,6 +73,7 @@ let init = (encodedParamString: string, location: Tea.Navigation.Location.t) => 
     csrfToken,
     buildHash,
     username,
+    logoutUrl,
   }: InitialParameters.t = InitialParameters.fromString(encodedParamString)
 
   let m = SavedSettings.load(canvasName) |> SavedSettings.toModel
@@ -113,6 +114,7 @@ let init = (encodedParamString: string, location: Tea.Navigation.Location.t) => 
     clientOpCtrId: createClientOpCtrId,
     buildHash: buildHash,
     username: username,
+    logoutUrl: logoutUrl,
     teaDebuggerEnabled: Url.isDebugging(),
     unsupportedBrowser: Entry.unsupportedBrowser(),
     fluidState: Fluid.initAC(m.fluidState),
