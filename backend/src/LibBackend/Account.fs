@@ -276,6 +276,51 @@ let setAdmin (admin : bool) (username : UserName.T) : Task<unit> =
                       "username", Sql.string (string username) ]
   |> Sql.executeStatementAsync
 
+/// Changes only the password hash (`upsertAccount` also overwrites name and email).
+/// Returns false if there is no such user.
+let setPassword (username : UserName.T) (password : Password.T) : Task<bool> =
+  Sql.query
+    "UPDATE accounts
+        SET password = @password where username = @username"
+  |> Sql.parameters [ "password", Sql.string (string password)
+                      "username", Sql.string (string username) ]
+  |> Sql.executeNonQueryAsync
+  |> Task.map (fun count -> count > 0)
+
+/// Sets `keep_active` on the account and on every canvas it owns. Inactive accounts
+/// can't use the editor, and inactive canvases aren't served or run.
+let setActive (active : bool) (username : UserName.T) : Task<unit> =
+  Sql.query
+    "WITH account AS (
+       UPDATE accounts SET keep_active = @active
+        WHERE username = @username
+       RETURNING id)
+     UPDATE canvases SET keep_active = @active
+      WHERE account_id IN (SELECT id FROM account)"
+  |> Sql.parameters [ "active", Sql.bool active
+                      "username", Sql.string (string username) ]
+  |> Sql.executeStatementAsync
+
+type UserSummary =
+  { username : string
+    email : string
+    admin : bool
+    active : bool
+    createdAt : NodaTime.Instant }
+
+/// All accounts, oldest first. No password hashes.
+let listUsers () : Task<List<UserSummary>> =
+  Sql.query
+    "SELECT username, email, admin, keep_active, created_at
+       FROM accounts
+      ORDER BY created_at, username"
+  |> Sql.executeAsync (fun read ->
+    { username = read.string "username"
+      email = read.string "email"
+      admin = read.bool "admin"
+      active = read.boolOrNone "keep_active" |> Option.defaultValue false
+      createdAt = read.instantWithoutTimeZone "created_at" })
+
 // Returns None if no valid user, or Some username _from the db_ if valid.
 // Note: the input username may also be an email address. We do this because
 // users input data this way and it seems silly not to allow it.

@@ -92,10 +92,69 @@ let testCannotCreateReservedUser =
       } ]
 
 
+let testPasswordUserCommands =
+  testTask "setPassword, setActive and listUsers" {
+    let username = UserName.create "pwuser"
+    let! inserted =
+      Account.insertUser username "test+pwuser@darklang.com" "pw user" None
+    Expect.equal inserted (Ok()) "inserted"
+
+    // signup's accounts can't log in with a password
+    let! auth = Account.authenticate "pwuser" ""
+    Expect.equal auth None "no password yet"
+
+    let! updated =
+      Account.setPassword
+        username
+        (LibBackend.Password.fromPlaintext "correct horse")
+    Expect.isTrue updated "password set"
+    let! auth = Account.authenticate "pwuser" "correct horse"
+    Expect.equal auth (Some "pwuser") "logs in with the new password"
+    let! auth = Account.authenticate "test+pwuser@darklang.com" "correct horse"
+    Expect.equal auth (Some "pwuser") "logs in with the email"
+    let! auth = Account.authenticate "pwuser" "wrong horse"
+    Expect.equal auth None "wrong password"
+
+    let! (info : Option<Account.UserInfo>) = Account.getUser username
+    Expect.equal (info |> Option.map (fun u -> u.name)) (Some "pw user") "name kept"
+
+    let! updated =
+      Account.setPassword
+        (UserName.create "nosuchpwuser")
+        (LibBackend.Password.fromPlaintext "correct horse")
+    Expect.isFalse updated "no such user"
+
+    let! (meta : LibBackend.Canvas.Meta) =
+      LibBackend.Canvas.getMetaAndCreate (CanvasName.createExn "pwuser-one")
+    let! userID = Account.userIDForUserName username
+    let isActive () =
+      task {
+        let! accountActive = Account.shouldAccountBeKeptActive userID
+        let! canvasActive = LibBackend.Canvas.shouldCanvasBeKeptActive meta.id
+        return (accountActive, canvasActive)
+      }
+
+    do! Account.setActive false username
+    let! active = isActive ()
+    Expect.equal active (false, false) "account and canvas inactive"
+    do! Account.setActive true username
+    let! active = isActive ()
+    Expect.equal active (true, true) "account and canvas active"
+
+    let! (users : List<Account.UserSummary>) = Account.listUsers ()
+    let user = users |> List.find (fun u -> u.username = "pwuser")
+    Expect.equal
+      (user.email, user.admin, user.active)
+      ("test+pwuser@darklang.com", false, true)
+      "listed"
+  }
+
+
 let tests =
   testList
     "Account"
     [ testEmailValidationWorks
       testUsernameValidationWorks
       testAuthentication
-      testCannotCreateReservedUser ]
+      testCannotCreateReservedUser
+      testPasswordUserCommands ]

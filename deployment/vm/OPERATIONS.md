@@ -71,6 +71,7 @@ plain restart failed about 4%.
 | Maintenance page on/off | `scripts/maintenance on` / `off` (instant; requests from the VM itself still get through, for testing) |
 | Standby on/off | `scripts/standby on` / `off`. In standby only Caddy, Postgres and domaincheck run, also across reboots and deploys: no crons, workers or apps. A new VM starts in standby; `off` when it becomes the live copy |
 | Log someone in without a password | `dc exec exechost ./app/ExecHost emergency-login <user>` (prints a cookie) |
+| Password users (for /login when the login.darklang.com flag is off) | `dc exec exechost ./app/ExecHost add-user <user> <email> [--admin]`, `… set-password <user>`, `… set-admin <user> y\|n`, `… set-active <user> y\|n` (the account and all its canvases), `… list-users`. Passwords are never arguments: prompted without echo, or one line on stdin with `--password-stdin` (use `dc exec -T` when piping), or `--generate-password` (printed once). Minimum 8 characters |
 | Change a secret | `gcloud secrets versions add classic-secrets-env --data-file=<file>` (from your machine), then on the VM `google_metadata_script_runner startup` (re-fetches secrets and restarts) |
 | Grow the data disk | `gcloud compute disks resize classic-data2 --size <GB> --zone us-west1-a`, then on the VM `resize2fs /dev/disk/by-id/google-classic-data`. Online, no downtime |
 | Move to a different (e.g. smaller) disk | `host/move-disk` (below). A few minutes down |
