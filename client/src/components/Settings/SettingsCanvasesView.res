@@ -62,7 +62,7 @@ let view = (settings: T.t): list<Html.html<'msg>> => {
       },
     )
 
-    let newCanvasUrl = `https://darklang.com/a/${settings.username}-${settings.newCanvasName.value}`
+    let newCanvasUrl = `/a/${settings.username}-${settings.newCanvasName.value}`
 
     let button = {
       let sharedStyle = %twc(
