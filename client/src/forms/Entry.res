@@ -236,20 +236,6 @@ external jsGetBrowserPlatform: unit => Js.Nullable.t<browserPlatform> = "getBrow
 let getBrowserPlatform = (): browserPlatform =>
   jsGetBrowserPlatform() |> Js.Nullable.toOption |> Option.unwrap(~default=UnknownPlatform)
 
-@val @scope("window") external jsSendHeapioMessage: string => unit = "sendHeapioMessage"
-
-let string_of_heapio_track = (e: heapioTrack): string =>
-  switch e {
-  | WelcomeModal => "Welcome Modal"
-  | OpenDocs => "Open docs"
-  | InviteUser => "User shared dark"
-  | OpenFnRef => "Open function refs"
-  | OpenKeyboardRef => "Open keyboard refs"
-  }
-
-let sendHeapioMessage = (event: heapioTrack): unit =>
-  string_of_heapio_track(event) |> jsSendHeapioMessage |> ignore
-
 @val @scope("window")
 external jsUnsupportedBrowser: unit => Js.Nullable.t<bool> = "unsupportedBrowser"
 

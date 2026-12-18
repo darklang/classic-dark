@@ -12,7 +12,7 @@ module T = Settings
 module Msg = AppTypes.Msg
 type msg = AppTypes.msg
 
-let allTabs: list<T.Tab.t> = list{T.Tab.Canvases, Privacy, Invite, Contributing}
+let allTabs: list<T.Tab.t> = list{T.Tab.Canvases, Invite, Contributing}
 
 // View
 
@@ -20,7 +20,6 @@ let settingsTabToText = (tab: T.Tab.t): string =>
   switch tab {
   | Canvases => SettingsCanvases.title
   | Invite => SettingsInvite.title
-  | Privacy => SettingsPrivacy.title
   | Contributing => SettingsContributing.title
   }
 
@@ -28,7 +27,6 @@ let settingsTabToHtml = (state: T.t): list<Html.html<msg>> => {
   switch state.tab {
   | Canvases => SettingsCanvasesView.view(state.canvasesSettings)
   | Invite => SettingsInviteView.view(state.inviteSettings)
-  | Privacy => SettingsPrivacyView.view(state.privacySettings)
   | Contributing => SettingsContributingView.view(state.contributingSettings)
   }
 }

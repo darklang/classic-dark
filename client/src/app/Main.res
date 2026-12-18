@@ -1352,14 +1352,7 @@ let update_ = (msg: msg, m: model): modification => {
   | DeleteUserType(tlid) =>
     let page = Page.maybeChangeFromPage(tlid, m.currentPage)
     Many(list{AddOps(list{DeleteType(tlid)}, FocusSame), ...page})
-  | UpdateHeapio(msg) =>
-    Entry.sendHeapioMessage(msg)
-    NoChange
-  | ToolTipMsg(msg) =>
-    if msg == UpdateTutorial(CloseTutorial) && m.firstVisitToDark {
-      Entry.sendHeapioMessage(WelcomeModal)
-    }
-    Tutorial.update(m.tooltipState, msg)
+  | ToolTipMsg(msg) => Tutorial.update(m.tooltipState, msg)
   | DeleteUserTypeForever(tlid) =>
     Many(list{
       DeleteToplevelForeverAPICall(tlid),
@@ -2140,8 +2133,6 @@ let update_ = (msg: msg, m: model): modification => {
           (m, Cmd.none)->CCC.setToast(Some(toast), None)
         | Some(InviteIntent(Some(HandleAPIError(apiError)))) => APIErrorHandler.handle(m, apiError)
         | Some(InviteIntent(Some(SendAPICall(params)))) => (m, API.sendInvite(m, params))
-
-        | Some(PrivacyIntent(RecordConsent(cmd))) => (m, wrapCmd(cmd))
 
         | Some(ContributingIntent(SettingsContributing.Intent.TunnelHostIntent(SettingsContributing.TunnelHost.Intent.Cmd(
             cmd,

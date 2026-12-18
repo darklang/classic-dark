@@ -92,9 +92,6 @@ DARK_CONFIG_PUBLIC_DOMAIN=localhost
 # Live updates (Pusher protocol): off unless DARK_CONFIG_PUSHER_SERVER_HOST points at a
 # self-hosted server such as Soketi (see deployment/vm).
 
-# Heap analytics
-DARK_CONFIG_HEAPIO_ID=2080145903
-
 # Static assets
 DARK_CONFIG_STATIC_ASSETS_BUCKET=none
 DARK_CONFIG_STATIC_ASSETS_SALT_SUFFIX=dev

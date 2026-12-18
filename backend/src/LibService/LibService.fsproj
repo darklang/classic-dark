@@ -20,7 +20,6 @@
     <Compile Include="FireAndForget.fs" />
     <Compile Include="DBConnection.fs" />
     <Compile Include="Kubernetes.fs" />
-    <Compile Include="HeapAnalytics.fs" />
     <Compile Include="Kestrel.fs" />
     <Compile Include="HSTS.fs" />
     <Compile Include="Init.fs" />

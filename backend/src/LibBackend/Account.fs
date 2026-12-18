@@ -30,14 +30,6 @@ type UserInfo =
     email : string
     id : UserID }
 
-type UserInfoAndCreatedAt =
-  { username : UserName.T
-    name : string
-    admin : bool
-    email : string
-    id : UserID
-    createdAt : NodaTime.Instant }
-
 let userInfoToPerson (ui : UserInfo) : LibService.Rollbar.Person =
   Some { id = ui.id; username = Some ui.username }
 
@@ -91,8 +83,6 @@ let upsertAccount (admin : bool) (account : Account) : Task<Result<unit, string>
 let upsertAdmin = upsertAccount true
 let upsertNonAdmin = upsertAccount false
 
-// Any external calls to this should also call Analytics.identifyUser;
-// we can't do it here because that sets up a module dependency cycle
 // CLEANUP remove the separate user creation functions
 let insertUser
   (username : UserName.T)
@@ -222,23 +212,6 @@ let shouldAccountBeKeptActive (id : UserID) : Task<bool> =
   Sql.query "SELECT keep_active FROM accounts WHERE id = @id"
   |> Sql.parameters [ "id", Sql.uuid id ]
   |> Sql.executeRowAsync (fun read -> read.bool "keep_active")
-
-let getUserAndCreatedAtAndAnalyticsMetadata
-  (username : UserName.T)
-  : Task<Option<UserInfoAndCreatedAt * Option<string>>> =
-  Sql.query
-    "SELECT name, email, admin, created_at, id, segment_metadata
-     FROM accounts
-     WHERE accounts.username = @username"
-  |> Sql.parameters [ "username", Sql.string (string username) ]
-  |> Sql.executeRowOptionAsync (fun read ->
-    { username = username
-      name = read.string "name"
-      email = read.string "email"
-      admin = read.bool "admin"
-      id = read.uuid "id"
-      createdAt = read.instantWithoutTimeZone "created_at" },
-    read.stringOrNone "segment_metadata")
 
 let getUserByEmail (email : string) : Task<Option<UserInfo>> =
   Sql.query

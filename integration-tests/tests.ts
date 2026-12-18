@@ -52,8 +52,7 @@ export const BWD_BASE_URL = process.env.BWD_BASE_URL;
 
 /**
  * Set local storage for userState and editorState. We don't want various UI
- * elements to get in the way, including Fullstory consent, the "welcome to
- * Dark" modal, etc.
+ * elements to get in the way, including the "welcome to Dark" modal, etc.
  */
 async function prepSettings(page: Page, testName: string) {
   async function setLocalStorage(key: string, value: any) {
@@ -75,9 +74,6 @@ async function prepSettings(page: Page, testName: string) {
   let userState = {
     showUserWelcomeModal: false, // Disable the modal
     firstVisitToDark: false,
-    // Don't show recordConsent modal or record to Fullstory, unless it's the modal test
-    recordConsent:
-      testName === "record_consent_saved_across_canvases" ? null : false,
   };
   await setLocalStorage(`editorState-test-${testName}`, editorState);
   await setLocalStorage("userState-test", userState);

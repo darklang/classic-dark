@@ -468,23 +468,18 @@ module EditorSettings = {
 module SavedSettings = {
   module User = {
     @ppx.deriving(show({with_path: false}))
-    type rec t = {
-      firstVisitToDark: bool,
-      recordConsent: bool,
-    }
+    type rec t = {firstVisitToDark: bool}
 
     let encode = (se: t): Js.Json.t => {
       open Json_encode_extended
       object_(list{
         ("showUserWelcomeModal", bool(se.firstVisitToDark)),
         ("firstVisitToDark", bool(se.firstVisitToDark)),
-        ("recordConsent", bool(se.recordConsent)),
       })
     }
 
     let default: t = {
       firstVisitToDark: true,
-      recordConsent: true,
     }
 
     let decode = (j: Js.Json.t): t => {
@@ -505,17 +500,6 @@ module SavedSettings = {
 
       {
         firstVisitToDark: oldFirstVisitToDark || newFirstVisitToDark,
-        recordConsent: withDefault(
-          default.recordConsent,
-          field(
-            "recordConsent",
-            oneOf(list{
-              bool,
-              j => optional(bool, j)->Belt.Option.getWithDefault(default.recordConsent),
-            }),
-          ),
-          j,
-        ),
       }
     }
   }
@@ -740,7 +724,6 @@ module Msg = {
     | NewTabFromTLMenu(string, TLID.t)
     | FnParamMsg(FunctionParams.msg)
     | ToolTipMsg(Tooltip.msg)
-    | UpdateHeapio(Types.heapioTrack)
     | SettingsMsg(Settings.msg)
     | SecretMsg(SecretTypes.msg)
     | RefreshClientIfOutdated(result<string, Types.httpError>)
@@ -824,7 +807,6 @@ module Msg = {
     | NewTabFromTLMenu(_, _) => "NewTabFromTLMenu"
     | FnParamMsg(_) => "FnParamMsg"
     | ToolTipMsg(_) => "ToolTipMsg"
-    | UpdateHeapio(_) => "UpdateHeapio"
     | SettingsMsg(_) => "SettingsMsg"
     | SecretMsg(_) => "SecretMsg"
     | IgnoreMouseUp => "IgnoreMouseUp"

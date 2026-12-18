@@ -122,7 +122,6 @@ that's already taken, returns an error."
               | Ok username ->
                 let! _user =
                   Account.insertUser username email name (Some analyticsMetadata)
-                Analytics.identifyUser username
                 let toCanvasName =
                   $"{username}-{LibService.Config.gettingStartedCanvasName}"
                 let fromCanvasName = LibService.Config.gettingStartedCanvasSource
@@ -229,7 +228,6 @@ that's already taken, returns an error."
               LibService.Rollbar.notify
                 "setAdmin called"
                 [ "username", username; "admin", admin ]
-              Analytics.identifyUser username
               return DNull
             }
           | _ -> incorrectArgs ())

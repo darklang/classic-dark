@@ -582,8 +582,8 @@ let accountView = (m: model): Html.html<msg> => {
       tw(accountActionBtnStyle),
       Attrs.href(docsURL),
       Attrs.target("_blank"),
-      EventListeners.eventNoPropagation(~key="account-doc", "click", _ => Msg.UpdateHeapio(
-        OpenDocs,
+      EventListeners.eventNoPropagation(~key="account-doc", "click", _ => Msg.IgnoreMsg(
+        "account-doc",
       )),
     },
     list{Html.text("Documentation")},
@@ -594,8 +594,8 @@ let accountView = (m: model): Html.html<msg> => {
       tw(accountActionBtnStyle),
       Attrs.href(functionRefsURL),
       Attrs.target("_blank"),
-      EventListeners.eventNoPropagation(~key="account-fn-ref", "click", _ => Msg.UpdateHeapio(
-        OpenFnRef,
+      EventListeners.eventNoPropagation(~key="account-fn-ref", "click", _ => Msg.IgnoreMsg(
+        "account-fn-ref",
       )),
     },
     list{Html.text("Function Reference")},
@@ -606,8 +606,8 @@ let accountView = (m: model): Html.html<msg> => {
       tw(accountActionBtnStyle),
       Attrs.href(keyboardRefsURL),
       Attrs.target("_blank"),
-      EventListeners.eventNoPropagation(~key="account-fn-ref", "click", _ => Msg.UpdateHeapio(
-        OpenKeyboardRef,
+      EventListeners.eventNoPropagation(~key="account-fn-ref", "click", _ => Msg.IgnoreMsg(
+        "account-fn-ref",
       )),
     },
     list{Html.text("Keyboard Reference")},
@@ -618,8 +618,8 @@ let accountView = (m: model): Html.html<msg> => {
       tw(accountActionBtnStyle),
       Attrs.href("https://darklang.com/discord-invite"),
       Attrs.target("_blank"),
-      EventListeners.eventNoPropagation(~key="discord-invite-ref", "click", _ => Msg.UpdateHeapio(
-        OpenKeyboardRef,
+      EventListeners.eventNoPropagation(~key="discord-invite-ref", "click", _ => Msg.IgnoreMsg(
+        "discord-invite-ref",
       )),
     },
     list{
@@ -638,8 +638,8 @@ let accountView = (m: model): Html.html<msg> => {
       tw(accountActionBtnStyle),
       Attrs.href("https://docs.darklang.com/contributing/getting-started"),
       Attrs.target("_blank"),
-      EventListeners.eventNoPropagation(~key="contributor-ref", "click", _ => Msg.UpdateHeapio(
-        OpenKeyboardRef,
+      EventListeners.eventNoPropagation(~key="contributor-ref", "click", _ => Msg.IgnoreMsg(
+        "contributor-ref",
       )),
     },
     list{Html.text("Contributor Docs")},
@@ -830,7 +830,7 @@ let view = (m: model): Html.html<msg> => {
         Attrs.target("_blank"),
         // Block opening the omnibox here by preventing canvas pan start
         EventListeners.nothingMouseEvent("mousedown"),
-        EventListeners.eventNoPropagation(~key="doc", "click", _ => Msg.UpdateHeapio(OpenDocs)),
+        EventListeners.eventNoPropagation(~key="doc", "click", _ => Msg.IgnoreMsg("doc")),
       },
       list{fontAwesome(~style=%twc("text-2xl"), "book"), Html.text("Docs")},
     ),
