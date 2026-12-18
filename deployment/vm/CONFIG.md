@@ -44,10 +44,11 @@ Each VM has its own (`<vm>-…`), readable only by that VM's service account.
 | `classic-flags-json` | `flags/flags.json` | feature flags (below) |
 
 To change one: `gcloud secrets versions add <name> --data-file=<file>`, then on the VM
-`google_metadata_script_runner startup`. Docker compose recreates any container whose env file changed at the next
-`up` or deploy, so changing `env/secrets.env` restarts Postgres (about a minute without the
-database): do it at a quiet time. Postgres reads its password only when its data is
-first created; to change the database password later, change it in Postgres too (`ALTER USER`).
+`google_metadata_script_runner startup`. Docker compose recreates any container whose environment
+changed at the next `up` or deploy. Postgres gets only `POSTGRES_USER`, `POSTGRES_PASSWORD` and
+`POSTGRES_DB` (`host/postgres-env` copies them to `env/postgres.env`), so changing any other secret
+restarts the servers (without downtime on a deploy) but not the database. Postgres reads its
+password only when its data is first created; to change the database password later, change it in Postgres too (`ALTER USER`).
 
 The servers and domaincheck don't use that superuser: they use their own roles, `dark_app` and
 `domaincheck`, which `host/db-roles` creates, with passwords it generates into `env/db-app.env`

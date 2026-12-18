@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Write env/postgres.env: the three settings Postgres reads (POSTGRES_USER, POSTGRES_PASSWORD,
+# POSTGRES_DB), copied from env/secrets.env, which stays the one place to set them.
+#
+# Postgres gets only these, not every secret in env/secrets.env. Compose recreates a container
+# whose environment changed, so with all of env/secrets.env, changing any secret (a Rollbar
+# token, the Pub/Sub key) restarted the database. Now only a change to these three does.
+#
+# Run by host/up and host/db-roles before they start anything; rewrites the file only when its
+# contents change.
+set -euo pipefail
+cd "$(dirname "$0")/.." || exit 1
+umask 077
+want=$(grep -E '^POSTGRES_(USER|PASSWORD|DB)=' env/secrets.env || true)
+if [[ $(grep -c . <<< "$want") -ne 3 ]]; then
+  echo "env/secrets.env must set POSTGRES_USER, POSTGRES_PASSWORD and POSTGRES_DB once each" >&2
+  exit 1
+fi
+if [[ ! -f env/postgres.env || "$want" != "$(cat env/postgres.env)" ]]; then
+  printf '%s\n' "$want" > env/postgres.env.tmp
+  mv env/postgres.env.tmp env/postgres.env
+fi

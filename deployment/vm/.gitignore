@@ -7,3 +7,4 @@ env/db-*.env
 state/*
 !state/.gitkeep
 flags/flags.json
+env/postgres.env

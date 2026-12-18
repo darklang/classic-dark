@@ -167,7 +167,7 @@ services:
     image: postgres:16@sha256:dd87c419ad69e8562b03fd781b009f1c3c8bc23e01aa3b95621b7397385691f8
     restart: unless-stopped
     shm_size: 1g
-    env_file: [env/secrets.env] # POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB
+    env_file: [env/postgres.env] # POSTGRES_USER / _PASSWORD / _DB only, from env/secrets.env (host/postgres-env)
     command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
     volumes:
       - pgdata:/var/lib/postgresql/data
