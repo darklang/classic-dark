@@ -45,6 +45,175 @@ let emergencyLogin (username : string) : Task<unit> =
     return ()
   }
 
+// ----------------------
+// Password users (for installs that don't use login.darklang.com)
+// ----------------------
+
+/// Where a new password comes from. Never the command line: that ends up in shell
+/// history and `ps`.
+type PasswordSource =
+  /// Ask twice without echoing (needs a terminal)
+  | Prompt
+  /// One line on stdin, for scripts
+  | Stdin
+  /// A random one, printed once
+  | Generate
+
+let minPasswordLength = 8
+
+let readHidden (prompt : string) : string =
+  System.Console.Error.Write(prompt : string)
+  let sb = System.Text.StringBuilder()
+  let mutable finished = false
+  while not finished do
+    let key = System.Console.ReadKey(true)
+    match key.Key with
+    | System.ConsoleKey.Enter -> finished <- true
+    | System.ConsoleKey.Backspace -> if sb.Length > 0 then sb.Length <- sb.Length - 1
+    | _ ->
+      if not (System.Char.IsControl key.KeyChar) then
+        sb.Append key.KeyChar |> ignore<System.Text.StringBuilder>
+  System.Console.Error.WriteLine()
+  sb.ToString()
+
+/// Returns the plaintext password, and whether it was generated (so it must be shown)
+let readPassword (source : PasswordSource) : Result<string * bool, string> =
+  let check (password : string) =
+    if String.length password < minPasswordLength then
+      Error $"The password must be at least {minPasswordLength} characters"
+    else
+      Ok(password, false)
+  match source with
+  | Generate -> Ok(randomString 24, true)
+  | Stdin ->
+    System.Console.In.ReadLine() |> Option.ofObj |> Option.defaultValue "" |> check
+  | Prompt ->
+    if System.Console.IsInputRedirected then
+      Error "No terminal to prompt on: use --password-stdin or --generate-password"
+    else
+      let password = readHidden "Password: "
+      if readHidden "Again: " <> password then
+        Error "The passwords don't match"
+      else
+        check password
+
+let yesNo (b : bool) : string = if b then "y" else "n"
+
+let printGenerated (username : string) (password : string) (generated : bool) =
+  if generated then
+    print $"Password for {username} (shown only this once): {password}"
+
+/// Validates a username of an existing account, as `UserName.create` throws
+let existingUser (username : string) : Task<Result<UserName.T, string>> =
+  task {
+    match UserName.validate username with
+    | Error e -> return Error e
+    | Ok _ ->
+      let username = UserName.create username
+      match! LibBackend.Account.getUser username with
+      | Some _ -> return Ok username
+      | None -> return Error $"No user '{username}'"
+  }
+
+/// Creates the account the way signup does (`Account.insertUser`: active, not
+/// admin), with a password. Unlike signup it doesn't clone the getting-started
+/// canvas, whose source canvas only exists on darklang.com.
+let addUser
+  (username : string)
+  (email : string)
+  (admin : bool)
+  (source : PasswordSource)
+  : Task<Result<unit, string>> =
+  task {
+    match
+      UserName.newUserAllowed username
+      |> Result.and_ (LibBackend.Account.validateEmail email)
+      with
+    | Error e -> return Error e
+    | Ok () ->
+      let username = UserName.create username
+      let! byName = LibBackend.Account.getUser username
+      let! byEmail = LibBackend.Account.getUserByEmail email
+      match byName, byEmail with
+      | Some _, _ -> return Error $"User '{username}' already exists"
+      | _, Some other ->
+        return Error $"Email '{email}' is already used by user '{other.username}'"
+      | None, None ->
+        match readPassword source with
+        | Error e -> return Error e
+        | Ok (password, generated) ->
+          match! LibBackend.Account.insertUser username email (string username) None
+            with
+          | Error e -> return Error e
+          | Ok () ->
+            let! _ =
+              LibBackend.Account.setPassword
+                username
+                (LibBackend.Password.fromPlaintext password)
+            if admin then do! LibBackend.Account.setAdmin true username
+            let adminText = if admin then " (admin)" else ""
+            print $"Added user {username}{adminText}"
+            printGenerated (string username) password generated
+            return Ok()
+  }
+
+let setPassword
+  (username : string)
+  (source : PasswordSource)
+  : Task<Result<unit, string>> =
+  task {
+    match! existingUser username with
+    | Error e -> return Error e
+    | Ok username ->
+      match readPassword source with
+      | Error e -> return Error e
+      | Ok (password, generated) ->
+        let! _ =
+          LibBackend.Account.setPassword
+            username
+            (LibBackend.Password.fromPlaintext password)
+        print $"Set the password of {username}"
+        printGenerated (string username) password generated
+        return Ok()
+  }
+
+let setAdmin (username : string) (admin : bool) : Task<Result<unit, string>> =
+  task {
+    match! existingUser username with
+    | Error e -> return Error e
+    | Ok username ->
+      do! LibBackend.Account.setAdmin admin username
+      print $"{username}: admin = {yesNo admin}"
+      return Ok()
+  }
+
+let setActive (username : string) (active : bool) : Task<Result<unit, string>> =
+  task {
+    match! existingUser username with
+    | Error e -> return Error e
+    | Ok username ->
+      do! LibBackend.Account.setActive active username
+      print $"{username} and its canvases: active = {yesNo active}"
+      return Ok()
+  }
+
+let listUsers () : Task<unit> =
+  task {
+    let! users = LibBackend.Account.listUsers ()
+    let rows =
+      [ "USERNAME", "EMAIL", "ADMIN", "ACTIVE", "CREATED" ]
+      @ (users
+         |> List.map (fun u ->
+           (u.username, u.email, yesNo u.admin, yesNo u.active, string u.createdAt)))
+    let width (f : string * string * string * string * string -> string) =
+      rows |> List.map (f >> String.length) |> List.fold 0 max
+    let w1 = width (fun (a, _, _, _, _) -> a)
+    let w2 = width (fun (_, b, _, _, _) -> b)
+    rows
+    |> List.iter (fun (a, b, c, d, e) ->
+      print $"{a.PadRight w1}  {b.PadRight w2}  {c.PadRight 5}  {d.PadRight 6}  {e}")
+  }
+
 /// Send multiple messages to Rollbar, to ensure our usage is generally OK
 let triggerRollbar () : unit =
   let tags = [ "int", 6 :> obj; "string", "string"; "float", -0.6; "bool", true ]
@@ -72,17 +241,29 @@ let triggerPagingRollbar () : int =
 let help () : unit =
   [ "USAGE:"
     "  ExecHost emergency-login <user>"
+    "  ExecHost add-user <user> <email> [--admin] [--password-stdin | --generate-password]"
+    "  ExecHost set-password <user> [--password-stdin | --generate-password]"
+    "  ExecHost set-admin <user> y|n"
+    "  ExecHost set-active <user> y|n   (the account and all its canvases)"
+    "  ExecHost list-users"
     "  ExecHost migrations list"
     "  ExecHost migrations run"
     "  ExecHost trigger-rollbar"
     "  ExecHost trigger-pageable-rollbar"
     "  ExecHost convert-st-to-rt"
-    "  ExecHost help" ]
+    "  ExecHost help"
+    ""
+    "Without a password flag, add-user and set-password prompt for one (not echoed)." ]
   |> List.join "\n"
   |> print
 
 type Options =
   | EmergencyLogin of string
+  | AddUser of username : string * email : string * admin : bool * PasswordSource
+  | SetPassword of username : string * PasswordSource
+  | SetAdmin of username : string * bool
+  | SetActive of username : string * bool
+  | ListUsers
   | MigrationList
   | MigrationsRun
   | TriggerRollbar
@@ -92,21 +273,69 @@ type Options =
   | ConvertST2RTAll
   | Help
 
+/// The flags of add-user / set-password: whether `--admin` was given, and the
+/// password source
+let parsePasswordFlags (flags : List<string>) : Option<bool * PasswordSource> =
+  let given = Set.ofList flags
+  let known = Set.ofList [ "--admin"; "--password-stdin"; "--generate-password" ]
+  let has flag = Set.contains flag given
+  if List.length flags <> Set.count given
+     || not (Set.isSubset given known)
+     || (has "--password-stdin" && has "--generate-password") then
+    None
+  else
+    let source =
+      if has "--password-stdin" then Stdin
+      elif has "--generate-password" then Generate
+      else Prompt
+    Some(has "--admin", source)
+
+let parseYesNo (arg : string) : Option<bool> =
+  match arg with
+  | "y" -> Some true
+  | "n" -> Some false
+  | _ -> None
+
 let parse (args : string []) : Options =
-  match args with
-  | [| "emergency-login"; username |] -> EmergencyLogin username
-  | [| "migrations"; "list" |] -> MigrationList
-  | [| "migrations"; "run" |] -> MigrationsRun
-  | [| "trigger-rollbar" |] -> TriggerRollbar
-  | [| "trigger-paging-rollbar" |] -> TriggerPagingRollbar
-  | [| "convert-st-to-rt"; "all" |] -> ConvertST2RTAll
-  | [| "convert-st-to-rt"; canvasName |] -> ConvertST2RT canvasName
-  | [| "help" |] -> Help
+  let orInvalid (option : Option<Options>) = Option.defaultValue InvalidUsage option
+  match List.ofArray args with
+  | [ "emergency-login"; username ] -> EmergencyLogin username
+  | "add-user" :: username :: email :: flags ->
+    parsePasswordFlags flags
+    |> Option.map (fun (admin, source) -> AddUser(username, email, admin, source))
+    |> orInvalid
+  | "set-password" :: username :: flags ->
+    // --admin is only for add-user
+    parsePasswordFlags flags
+    |> Option.bind (fun (admin, source) ->
+      if admin then None else Some(SetPassword(username, source)))
+    |> orInvalid
+  | [ "set-admin"; username; yn ] ->
+    parseYesNo yn
+    |> Option.map (fun admin -> SetAdmin(username, admin))
+    |> orInvalid
+  | [ "set-active"; username; yn ] ->
+    parseYesNo yn
+    |> Option.map (fun active -> SetActive(username, active))
+    |> orInvalid
+  | [ "list-users" ] -> ListUsers
+  | [ "migrations"; "list" ] -> MigrationList
+  | [ "migrations"; "run" ] -> MigrationsRun
+  | [ "trigger-rollbar" ] -> TriggerRollbar
+  | [ "trigger-paging-rollbar" ] -> TriggerPagingRollbar
+  | [ "convert-st-to-rt"; "all" ] -> ConvertST2RTAll
+  | [ "convert-st-to-rt"; canvasName ] -> ConvertST2RT canvasName
+  | [ "help" ] -> Help
   | _ -> InvalidUsage
 
 let usesDB (options : Options) =
   match options with
   | EmergencyLogin _
+  | AddUser _
+  | SetPassword _
+  | SetAdmin _
+  | SetActive _
+  | ListUsers
   | MigrationList
   | MigrationsRun -> true
   | TriggerRollbar
@@ -133,6 +362,13 @@ let convertToRT (canvasName : string) : Task<unit> =
 
 
 
+let exitCode (result : Result<unit, string>) : int =
+  match result with
+  | Ok () -> 0
+  | Error e ->
+    print $"Error: {e}"
+    1
+
 let run (options : Options) : Task<int> =
   task {
     // Track calls to this
@@ -145,6 +381,22 @@ let run (options : Options) : Task<int> =
     | EmergencyLogin username ->
       Rollbar.notify "emergencyLogin called" [ "username", username ]
       do! emergencyLogin username
+      return 0
+
+    | AddUser (username, email, admin, source) ->
+      return! addUser username email admin source |> Task.map exitCode
+
+    | SetPassword (username, source) ->
+      return! setPassword username source |> Task.map exitCode
+
+    | SetAdmin (username, admin) ->
+      return! setAdmin username admin |> Task.map exitCode
+
+    | SetActive (username, active) ->
+      return! setActive username active |> Task.map exitCode
+
+    | ListUsers ->
+      do! listUsers ()
       return 0
 
     | MigrationList ->
