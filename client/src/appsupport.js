@@ -1,5 +1,3 @@
-const FullStory = require("@fullstory/browser");
-
 const mousewheel = function (callback) {
   require("domready")(function () {
     require("mouse-wheel")(document.body, callback);
@@ -63,36 +61,6 @@ if (unsupportedBrowser) {
     });
   });
 }
-
-// ---------------------------
-// Analytics
-// ---------------------------
-require("../static/vendor/heapio.js");
-heapio.load(heapioID);
-heapio.identify(userID);
-heapio.addUserProperties({
-  handle: username,
-  username: username,
-  email: userEmail,
-  name: userFullname,
-  created_at: userCreatedAt,
-});
-
-window["_fs_ready"] = function () {
-  heapio.track("FullStory Session", {
-    "Fullstory Session URL": FS.getCurrentSessionURL(true),
-  });
-  heapio.addUserProperties({
-    "Latest FullStory Session": FS.getCurrentSessionURL(),
-  });
-};
-
-function sendHeapioMessage(event_name) {
-  heapio.track(event_name);
-  return;
-}
-
-window.sendHeapioMessage = sendHeapioMessage;
 
 // ---------------------------
 // Allows us capture certain keys and stop them from affecting the browser.
@@ -333,58 +301,6 @@ window.Dark = {
     // Records the last time a result returned. So Integration tests will know has analysis finished running since a given timestamp
     lastRun: 0,
   },
-
-  // ---------------------------
-  // Fullstory
-  // ---------------------------
-  fullstory: {
-    init: function (canvas) {
-      const maxAccountAgeToRecordMs =
-        // 2 days =
-        48 /* hrs */ * 60 /* min/hr */ * 60 /* sec/min */ * 1000; /* ms/sec */
-      const msSinceAccountCreated = new Date() - userCreatedAt;
-
-      const isOlderThanWeWantToRecord =
-        msSinceAccountCreated > maxAccountAgeToRecordMs;
-
-      // the actual behavior is in FullStory.init's devMode flag, but this log
-      // is here in hopes of reassuring users who look in console.
-      if (userIsAdmin || isOlderThanWeWantToRecord) {
-        console.log(
-          "FullStory is not enabled for this user because the account is too old; console warnings that it is in dev mode may be safely ignored.",
-        );
-      }
-
-      /* If devMode is set to true, FullStory will shutdown recording and all subsequent SDK method calls will be no-ops. */
-      FullStory.init({
-        orgId: "TMVRZ",
-        devMode: userIsAdmin || isOlderThanWeWantToRecord,
-      });
-      FullStory.identify(username, {
-        displayName: username,
-        canvas,
-      });
-
-      const userStr = localStorage.getItem("userState-" + username);
-      if (userStr) {
-        try {
-          const userSetting = JSON.parse(userStr);
-          const recordConsent = userSetting.recordConsent;
-          Dark.fullstory.setConsent(recordConsent);
-        } catch (err) {
-          console.error(err);
-        }
-      }
-    },
-    setConsent: function (consent) {
-      FullStory.consent(consent);
-      if (consent) {
-        FullStory.restart();
-      } else {
-        FullStory.shutdown();
-      }
-    },
-  },
 };
 
 // ---------------------------
@@ -572,11 +488,6 @@ setTimeout(function () {
   // Wheel
   // ---------------------------
   addWheelListener(document);
-
-  // ---------------------------
-  // Fullstory
-  // ---------------------------
-  Dark.fullstory.init(canvasName);
 
   // ---------------------------
   // Pusher channels

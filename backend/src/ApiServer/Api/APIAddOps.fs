@@ -209,22 +209,5 @@ module V1 =
           //(Some <| LibBackend.Pusher.AddOpPayloadTooBig(List.map Op.tlidOf p.ops))
           None // AddOpPayloadTooBig is so-far unsupported by the client
 
-      t.next "send-event-to-heapio"
-      // NB: I believe we only send one op at a time, but the type is op list
-      newOps
-      // MoveTL and TLSavepoint make for noisy data, so exclude it from heapio
-      |> List.filter (fun op ->
-        match op with
-        | PT.MoveTL _
-        | PT.TLSavepoint _ -> false
-        | _ -> true)
-      |> List.iter (fun op ->
-        LibService.HeapAnalytics.track
-          canvasInfo.id
-          canvasInfo.name
-          canvasInfo.owner
-          (Op.eventNameOfOp op)
-          Map.empty)
-
       return CT2Ops.AddOpResultV1.toCT result
     }

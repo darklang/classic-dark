@@ -156,16 +156,6 @@ and idOrTraceID =
 
 and httpError = @opaque Tea.Http.error<string>
 
-// -------------------
-// Msgs
-// -------------------
-and heapioTrack =
-  | WelcomeModal
-  | OpenDocs
-  | InviteUser
-  | OpenFnRef
-  | OpenKeyboardRef
-
 // -----------------------------
 // Model
 // -----------------------------

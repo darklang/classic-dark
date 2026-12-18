@@ -42,6 +42,7 @@ module Internal =
              .Builder("test")
              .DataSource(testData)
              .StartWaitTime(System.TimeSpan.FromSeconds(0.0))
+             .Events(Components.NoEvents)
              .DiagnosticOptOut(true)
              .Offline(false)
              .Logging(Components.NoLogging)

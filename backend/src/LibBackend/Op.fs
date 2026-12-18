@@ -7,29 +7,6 @@ open Tablecloth
 module PT = LibExecution.ProgramTypes
 
 
-let eventNameOfOp (op : PT.Op) : string =
-  match op with
-  | PT.SetHandler _ -> "SetHandler"
-  | PT.CreateDB _ -> "CreateDB"
-  | PT.AddDBCol _ -> "AddDBCol"
-  | PT.SetDBColName _ -> "SetDBColName"
-  | PT.SetDBColType _ -> "SetDBColType"
-  | PT.DeleteTL _ -> "DeleteTL"
-  | PT.MoveTL _ -> "MoveTL"
-  | PT.SetFunction _ -> "SetFunction"
-  | PT.ChangeDBColName _ -> "ChangeDBColName"
-  | PT.ChangeDBColType _ -> "ChangeDBColType"
-  | PT.UndoTL _ -> "UndoTL"
-  | PT.RedoTL _ -> "RedoTL"
-  | PT.SetExpr _ -> "SetExpr"
-  | PT.TLSavepoint _ -> "TLSavepoint"
-  | PT.DeleteFunction _ -> "DeleteFunction"
-  | PT.DeleteDBCol _ -> "DeleteDBCol"
-  | PT.RenameDBname _ -> "RenameDBname"
-  | PT.CreateDBWithBlankOr _ -> "CreateDBWithBlankOr"
-  | PT.SetType _ -> "SetType"
-  | PT.DeleteType _ -> "DeleteType"
-
 type RequiredContext =
   | NoContext
   | AllDatastores

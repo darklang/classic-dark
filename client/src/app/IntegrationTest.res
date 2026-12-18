@@ -741,8 +741,6 @@ let function_docstrings_are_valid = (m: model): testResult => {
   }
 }
 
-let record_consent_saved_across_canvases = (_m: model): testResult => pass
-
 // let exe_flow_fades (_m : model) : testResult = pass
 
 let unexe_code_unfades_on_focus = (_m: model): testResult => pass
@@ -836,7 +834,6 @@ let trigger = (test_name: string): AppTypes.IntegrationTests.t<model> => {
     | "abridged_sidebar_content_visible_on_hover" => abridged_sidebar_content_visible_on_hover
     | "abridged_sidebar_category_icon_click_disabled" => abridged_sidebar_category_icon_click_disabled
     | "function_docstrings_are_valid" => function_docstrings_are_valid
-    | "record_consent_saved_across_canvases" => record_consent_saved_across_canvases
     /* | "exe_flow_fades" ->
      exe_flow_fades */
     | "unexe_code_unfades_on_focus" => unexe_code_unfades_on_focus
