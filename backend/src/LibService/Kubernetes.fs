@@ -12,6 +12,7 @@ open Microsoft.AspNetCore.Diagnostics.HealthChecks
 open Microsoft.AspNetCore.Hosting
 
 open Microsoft.Extensions.Diagnostics.HealthChecks
+open Microsoft.Extensions.Logging
 
 let url (port : int) : string = $"http://*:{port}"
 
@@ -147,6 +148,10 @@ let runKubernetesServer
   (shutdownCallback : unit -> unit)
   : Task =
   let builder = WebApplication.CreateBuilder()
+  // ASP.NET Core logs 4 lines per request at Information, so one set per health check.
+  // Keep its warnings and errors, and the startup/shutdown lines (not ASP.NET Core's).
+  builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning)
+  |> ignore<ILoggingBuilder>
   configureServices healthChecks builder.Services |> ignore<IServiceCollection>
   registerServerTimeout builder.WebHost
   builder.WebHost.UseUrls(url port) |> ignore<IWebHostBuilder>
