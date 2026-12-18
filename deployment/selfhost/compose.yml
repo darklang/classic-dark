@@ -72,7 +72,8 @@ services:
     cap_add: [NET_ADMIN, SETUID, SETGID, SETPCAP]
     tmpfs: [/run]
     environment:
-      TUNNEL2_SELF: ${EDITOR_HOST} ${APPS_HOST}
+      TUNNEL2_SELF: ${EDITOR_HOST} ${APPS_HOST} ${PUBLIC_IP:-}
+      TUNNEL2_SELF_REQUIRED: ${TUNNEL2_SELF_REQUIRED}
     networks: !override [tunnel, egress-tunnel]
 
 # Docker picks the subnets (production pins them for its host firewall)

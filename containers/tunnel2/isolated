@@ -9,7 +9,9 @@
 #
 # Like production's host/firewall.sh: the public internet only. Not private or link-local
 # addresses (other containers, Postgres, the cloud metadata server, your LAN), and this
-# install's own public address (TUNNEL2_SELF: hostnames or IPs) only on ports 80 and 443.
+# install's own public address (TUNNEL2_SELF: hostnames or IPs) only on ports 80 and 443. With
+# TUNNEL2_SELF_REQUIRED=y it exits if those don't resolve (Docker retries it). The proxy is
+# reachable only from the servers' side, not from the internet-facing network.
 set -eu
 
 PRIVATE="0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/4 240.0.0.0/4"
@@ -21,17 +23,26 @@ if ! iptables -S OUTPUT > /dev/null 2>&1; then IPT=iptables-legacy; IP6T=ip6tabl
 $IPT -F OUTPUT
 $IPT -A OUTPUT -o lo -j ACCEPT   # Docker's DNS (127.0.0.11) and microsocks itself
 $IPT -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT   # replies to the servers
+selves=0
 for host in ${TUNNEL2_SELF:-}; do
   for ip in $(getent ahostsv4 "$host" | awk '{print $1}' | sort -u); do
     $IPT -A OUTPUT -d "$ip" -p tcp -m multiport --dports 80,443 -j ACCEPT
     $IPT -A OUTPUT -d "$ip" -j REJECT
     echo "tunnel2: $host ($ip): ports 80 and 443 only"
+    selves=$((selves + 1))
   done
 done
+if [ "${TUNNEL2_SELF_REQUIRED:-n}" = y ] && [ "$selves" -eq 0 ]; then
+  echo "tunnel2: none of TUNNEL2_SELF ($TUNNEL2_SELF) resolves yet (DNS?): not starting" >&2
+  exit 1
+fi
 for net in $PRIVATE; do
   $IPT -A OUTPUT -d "$net" -j REJECT
 done
 $IPT -A OUTPUT -j ACCEPT
+# No proxy for anyone on the interface with the default route (the internet side)
+$IPT -F INPUT
+$IPT -A INPUT -i "$(ip -4 route show default | awk '{print $5; exit}')" -p tcp --dport 1080 -j DROP
 
 # No IPv6 at all (compose's networks have none; this makes sure)
 if $IP6T -F OUTPUT 2> /dev/null; then

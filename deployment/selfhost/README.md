@@ -66,6 +66,7 @@ domain at the server; it gets a certificate on its first visit.
 | `ASSETS_HOST` | `assets.$DOMAIN` | ported static assets, at `<canvas>.ASSETS_HOST` |
 | `HTTP_PORT`, `HTTPS_PORT` | local `8080`, `8443` (unused); public `80`, `443` | |
 | `BIND_ADDRESS` | local `127.0.0.1`; public `0.0.0.0` | where Caddy listens |
+| `PUBLIC_IP` | | the server's public IPs, if DNS doesn't point at them (user code reaches them only on 80/443) |
 | `ACME_CA` | Let's Encrypt | e.g. Let's Encrypt's staging URL, to try public mode out |
 | `COMPOSE_PROJECT_NAME` (environment) | `classic` | to run two installs on one machine |
 | `COMPOSE_OVERRIDE` | | a compose file of your own, applied last |

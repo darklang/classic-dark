@@ -991,6 +991,28 @@ let loginProtections =
       ]
     Expect.equal r (302, "/a/test") "another address isn't limited"
 
+    // 20 failures for one username, from addresses of their own: the username is limited,
+    // except from an address that has logged in to it before (its owner's)
+    let owner = [ "X-Forwarded-For", "198.51.100.4" ]
+    let! r = post [ "username", "paul"; "password", "what" ] owner
+    Expect.equal r (302, "/a/paul") "the owner logs in"
+    for i in 1..20 do
+      let! (_ : int * string) =
+        post [ "username", "paul"; "password", "wrong" ] [
+          "X-Forwarded-For", $"192.0.2.{i}"
+        ]
+      ()
+    let! r =
+      post [ "username", "paul"; "password", "what" ] [
+        "X-Forwarded-For", "192.0.2.99"
+      ]
+    Expect.equal
+      r
+      (302, "/login?error=Too+many+failed+attempts.+Try+again+in+a+few+minutes.")
+      "a new address is refused for that username"
+    let! r = post [ "username", "paul"; "password", "what" ] owner
+    Expect.equal r (302, "/a/paul") "its owner's address isn't locked out"
+
     let other = [ "X-Forwarded-For", "198.51.100.3" ]
     let! r =
       post
@@ -1003,7 +1025,9 @@ let loginProtections =
       post [ "username", "test"; "password", pw; "redirect", "//evil.example" ] other
     Expect.equal r (302, "/a/test") "no protocol-relative redirect"
     let! r =
-      post [ "username", "test"; "password", pw; "redirect", "/\t/evil.example" ] other
+      post
+        [ "username", "test"; "password", pw; "redirect", "/\t/evil.example" ]
+        other
     Expect.equal r (302, "/a/test") "no control characters"
     let! r =
       post [ "username", "test"; "password", pw; "redirect", "/a/test-x" ] other
