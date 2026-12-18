@@ -51,11 +51,12 @@ load_site() {
   for h in "$EDITOR_HOST" "$STATIC_HOST" "$APPS_HOST" "$ASSETS_HOST"; do
     echo "$h" | grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' || die "not a lowercase hostname: $h"
   done
-  export MODE SCHEME USE_HTTPS WS_SCHEME HTTP_PORT HTTPS_PORT BIND_ADDRESS PORT_SUFFIX ACME_EMAIL \
+  export MODE SCHEME USE_HTTPS WS_SCHEME HTTP_PORT HTTPS_PORT BIND_ADDRESS PORT_SUFFIX ACME_EMAIL ACME_CA \
     EDITOR_HOST STATIC_HOST APPS_HOST ASSETS_HOST
   # The compose project; host/db-roles and data/* read the same variables
   export COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-classic}
-  export COMPOSE_FILE="$VM/compose.yml:$HERE/compose.yml"
+  # COMPOSE_OVERRIDE: your own compose file on top, e.g. a Caddy with a DNS plugin
+  export COMPOSE_FILE="$VM/compose.yml:$HERE/compose.yml${COMPOSE_OVERRIDE:+:$COMPOSE_OVERRIDE}"
   export COMPOSE_PATH_SEPARATOR=:
 }
 
@@ -144,6 +145,7 @@ cmd_up() {
   dc up -d postgres tunnel2 exechost
   echo "Running migrations..."
   exechost -T exechost ./app/ExecHost migrations run
+  "$VM/host/db-roles" > /dev/null   # again: domaincheck's grants need the tables
   dc up -d --remove-orphans
   wait_healthy apiserver bwdserver queueworker cronchecker
   echo "Up: $SCHEME://$EDITOR_HOST$PORT_SUFFIX/login"
@@ -196,11 +198,23 @@ ROLLBACK;
 SQL
   } | psql_ 2>&1 | grep -E "taken|ERROR" || true)
   [ -z "$clash" ] || die "can't import $u: $clash"
-  # One transaction: the account and everything it owns, then active (archives come back inactive)
-  { gunzip -c "$dir/$u.sql.gz"
-    echo "UPDATE accounts SET keep_active = true WHERE id = '$a';"
-    echo "UPDATE canvases SET keep_active = true WHERE account_id = '$a';"
-  } | psql_ -1 > /dev/null
+  # One transaction: the account and everything it owns, then active (archives come back
+  # inactive), not an admin. It fails, loading nothing, if the file adds anything that isn't
+  # the account's own: other accounts, rows for canvases already here, access to others' canvases.
+  { echo "CREATE TEMP TABLE before_ AS $(others_sql "$a");"
+    gunzip -c "$dir/$u.sql.gz"
+    cat << SQL
+DO \$\$ BEGIN
+  IF EXISTS (SELECT * FROM ($(others_sql "$a")) now_ EXCEPT SELECT * FROM before_)
+     OR EXISTS (SELECT 1 FROM canvases WHERE account_id = '$a' AND name <> '$u' AND left(name, length('$u') + 1) <> '$u-')
+     OR EXISTS (SELECT 1 FROM access WHERE (access_account = '$a') <> (organization_account = '$a'))
+     OR EXISTS (SELECT 1 FROM packages_v0 WHERE (user_id = '$a') <> (author_id = '$a'))
+  THEN RAISE EXCEPTION 'the export holds rows that are not this account''s own'; END IF;
+END \$\$;
+UPDATE accounts SET keep_active = true, admin = false WHERE id = '$a';
+UPDATE canvases SET keep_active = true WHERE account_id = '$a';
+SQL
+  } | psql_ -1 > /dev/null || die "not imported (nothing was changed)"
   if [ -d "$dir/static-assets" ]; then
     cp -R "$dir/static-assets/." "$HERE/static-assets/"
     chmod -R a+rX "$HERE/static-assets"
@@ -209,6 +223,20 @@ SQL
   dc restart queueworker > /dev/null
   echo "Imported $u ($(gunzip -c "$dir/$u.sql.gz" | grep -c '' | tr -d ' ') lines of data)."
   echo "Set a password to log in: ./selfhost exechost set-password $u"
+}
+
+# Rows of every table an export loads into that aren't account $1's, counted per table
+others_sql() {
+  local c="(SELECT id FROM canvases WHERE account_id = '$1')"
+  echo "SELECT 'accounts' t, count(*) n FROM accounts WHERE id <> '$1'
+    UNION ALL SELECT 'canvases', count(*) FROM canvases WHERE account_id <> '$1'
+    UNION ALL SELECT 'access', count(*) FROM access WHERE access_account <> '$1' AND organization_account <> '$1'
+    UNION ALL SELECT 'packages_v0', count(*) FROM packages_v0 WHERE user_id <> '$1' AND author_id <> '$1'
+    UNION ALL SELECT 'registered_tunnelhosts', count(*) FROM registered_tunnelhosts WHERE user_id <> '$1'
+    UNION ALL SELECT 'custom_domains', count(*) FROM custom_domains WHERE canvas NOT IN (SELECT name FROM canvases WHERE account_id = '$1')
+    UNION ALL SELECT 'user_data', count(*) FROM user_data WHERE canvas_id NOT IN $c OR account_id <> '$1'
+    $(for t in toplevel_oplists secrets static_asset_deploys scheduling_rules op_ctrs events_v2 cron_records; do
+        echo "UNION ALL SELECT '$t', count(*) FROM $t WHERE canvas_id NOT IN $c"; done)"
 }
 
 sha256() { if command -v sha256sum > /dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }

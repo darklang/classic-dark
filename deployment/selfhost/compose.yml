@@ -39,6 +39,7 @@ services:
       MODE: ${MODE}
       SCHEME: ${SCHEME}
       ACME_EMAIL: ${ACME_EMAIL}
+      ACME_CA: ${ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}
       EDITOR_HOST: ${EDITOR_HOST}
       STATIC_HOST: ${STATIC_HOST}
       APPS_HOST: ${APPS_HOST}

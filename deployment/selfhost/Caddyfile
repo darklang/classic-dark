@@ -4,6 +4,7 @@
 # domains). MODE=local: plain HTTP on *.localhost, for a laptop.
 {
 	email {$ACME_EMAIL}
+	acme_ca {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
 	on_demand_tls {
 		ask http://domaincheck:8080/check
 	}
