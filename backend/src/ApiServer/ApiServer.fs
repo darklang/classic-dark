@@ -94,8 +94,11 @@ let addRoutes
     let route = $"/api/{{canvasName}}/{name}"
     addRoute "POST" route std perm handler
 
+  // With login.darklang.com, GET /login only redirects there, and the password form's
+  // handler isn't registered at all: password login is for installs without it.
   addRoute "GET" "/login" html None Login.loginPage
-  addRoute "POST" "/login" html None Login.loginHandler
+  if not Config.useLoginDarklangComForLogin then
+    addRoute "POST" "/login" html None Login.loginHandler
   addRoute "GET" "/logout" html None Login.logout
   addRoute "POST" "/logout" html None Login.logout
 
