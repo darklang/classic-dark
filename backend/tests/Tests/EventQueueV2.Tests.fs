@@ -469,22 +469,71 @@ let testCount =
     do! checkSavedEvents meta.id 5
   }
 
+/// Postgres queue only: notifications survive restarts, so the queue worker's start-up
+/// re-notify adds one only for events that have none (e.g. loaded from an archive)
+let testRenotifyOnlyMissing =
+  testTask "renotify adds notifications only where missing" {
+    let! (meta : Canvas.Meta, _) = initializeCanvas "renotify-missing"
+    let countNotifications () =
+      Sql.query "SELECT COUNT(*) AS c FROM queue_notifications WHERE canvas_id = @id"
+      |> Sql.parameters [ "id", Sql.uuid meta.id ]
+      |> Sql.executeRowAsync (fun read -> read.int64 "c")
+    do! enqueue meta
+    let! (_ : int) = EQ.renotifyWaitingEvents ()
+    let! count = countNotifications ()
+    Expect.equal count 1L "no duplicate for an event that has one"
+    do!
+      Sql.query "DELETE FROM queue_notifications WHERE canvas_id = @id"
+      |> Sql.parameters [ "id", Sql.uuid meta.id ]
+      |> Sql.executeStatementAsync
+    let! (_ : int) = EQ.renotifyWaitingEvents ()
+    let! count = countNotifications ()
+    Expect.equal count 1L "a lost notification is replaced"
+  }
+
+/// Run a test with the given queue backend
+let withBackend (backend : LibBackend.Config.QueueBackend) (test : Test) : Test =
+  test
+  |> Test.replaceTestCode (fun label code ->
+    match code with
+    | Async run ->
+      testCaseAsync
+        label
+        (async {
+          EQ.backend <- backend
+          try
+            do! run
+          finally
+            EQ.backend <- LibBackend.Config.queueBackend
+        })
+    | _ -> Exception.raiseInternal "expected a testTask" [ "label", label ])
+
+let queueTests =
+  [ testSuccess
+    testSuccessThree
+    testSuccessThreeAtOnce
+    testSuccessLockExpired
+    testFailLocked
+    testSuccessBlockAndUnblock
+    testSuccessPauseAndUnpause
+    testFailPauseBlockAndUnpause
+    testFailPauseBlockAndUnblock
+    testFailBlockPauseAndUnpause
+    testFailBlockPauseAndUnblock
+    testUnpauseMulitpleTimesInSequence
+    testUnpauseMultipleTimesInParallel
+    testCount ]
+
 let tests =
   testSequencedGroup
     "eventQueueV2"
     (testList
       "eventQueueV2"
-      [ testSuccess
-        testSuccessThree
-        testSuccessThreeAtOnce
-        testSuccessLockExpired
-        testFailLocked
-        testSuccessBlockAndUnblock
-        testSuccessPauseAndUnpause
-        testFailPauseBlockAndUnpause
-        testFailPauseBlockAndUnblock
-        testFailBlockPauseAndUnpause
-        testFailBlockPauseAndUnblock
-        testUnpauseMulitpleTimesInSequence
-        testUnpauseMultipleTimesInParallel
-        testCount ])
+      [ testList
+          "pubsub"
+          (List.map (withBackend LibBackend.Config.PubSub) queueTests)
+        testList
+          "postgres"
+          (List.map
+            (withBackend LibBackend.Config.Postgres)
+            (queueTests @ [ testRenotifyOnlyMissing ])) ])

@@ -162,6 +162,21 @@ let pusherSettings : Lazy<PusherSettings> =
 // -------------------------
 // Queues
 // -------------------------
+type QueueBackend =
+  | PubSub
+  | Postgres
+
+/// What wakes the queue workers: Google Pub/Sub (unset, production), or Postgres itself
+/// ("postgres": a table plus LISTEN/NOTIFY, for installs without Google Cloud). Either way the
+/// events are in events_v2.
+let queueBackend =
+  match optionalEnv "DARK_CONFIG_QUEUE_BACKEND" with
+  | None
+  | Some "pubsub" -> PubSub
+  | Some "postgres" -> Postgres
+  | Some v ->
+    failwith $"DARK_CONFIG_QUEUE_BACKEND must be pubsub or postgres, not {v}"
+
 let queuePubSubProjectID = string "DARK_CONFIG_QUEUE_PUBSUB_PROJECT_ID"
 
 let queuePubSubTopicName = string "DARK_CONFIG_QUEUE_PUBSUB_TOPIC_NAME"
