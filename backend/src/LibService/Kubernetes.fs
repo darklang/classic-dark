@@ -129,14 +129,18 @@ let registerServerTimeout (b : IWebHostBuilder) : unit =
 
 open System.Runtime.InteropServices
 
+// Kept alive here: a registration that gets garbage-collected is unregistered, after
+// which SIGTERM never reached the callback and `docker stop` waited until it killed us.
+let mutable private signalRegistrations : List<PosixSignalRegistration> = []
+
 let registerShutdownCallback (callback : unit -> unit) : unit =
-  PosixSignalRegistration.Create(PosixSignal.SIGTERM, (fun _ -> callback ()))
-  |> ignore<PosixSignalRegistration>
-  PosixSignalRegistration.Create(PosixSignal.SIGINT, (fun _ -> callback ()))
-  |> ignore<PosixSignalRegistration>
-  PosixSignalRegistration.Create(PosixSignal.SIGQUIT, (fun _ -> callback ()))
-  |> ignore<PosixSignalRegistration>
-  ()
+  let register signal =
+    PosixSignalRegistration.Create(signal, (fun _ -> callback ()))
+  signalRegistrations <-
+    signalRegistrations
+    @ List.map
+        register
+        [ PosixSignal.SIGTERM; PosixSignal.SIGINT; PosixSignal.SIGQUIT ]
 
 /// Run an ASP.NET server that provides the healthcheck and shutdown endpoints. This
 /// is for services which need to be managed but do not have HTTP servers of their

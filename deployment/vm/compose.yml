@@ -145,6 +145,7 @@ services:
     env_file: [env/app.env, env/secrets.env]   # the superuser: migrations create and change tables
     image: ${REGISTRY}/gcp-exechost:${VERSION:?set VERSION (images.env)}
     command: ["sleep", "infinity"]
+    init: true   # sleep as PID 1 ignores SIGTERM: stopping waited 35 s, then killed it
     networks: [backend, egress-apps]
 
   # ---------------------------------------------------------------- user-code egress

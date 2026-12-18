@@ -19,4 +19,4 @@ RUN ./scripts/devcontainer/_create-app-directories
 COPY --chown=dark:dark backend/Build/out/ApiServer/Release/net10.0/linux-x64/publish/* app/
 RUN ./scripts/linting/_check-linked-libs app/ApiServer
 
-CMD ./app/ApiServer
+CMD ["./app/ApiServer"]
