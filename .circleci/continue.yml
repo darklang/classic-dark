@@ -354,6 +354,32 @@ jobs:
       - build-gcp-containers
       - slack-notify-job-failure
 
+  # Boots the self-hosted configuration (deployment/selfhost) from this commit's build, in local
+  # mode, with no credentials of any kind, and runs its end-to-end smoke test. A machine, not a
+  # container: the stack bind-mounts files, which a remote docker can't see.
+  selfhost:
+    machine:
+      image: ubuntu-2404:current
+    resource_class: large
+    steps:
+      - checkout
+      - attach_workspace: { at: "." }
+      - run:
+          name: Build the images (local only, never pushed)
+          command: |
+            scripts/build/_generate-etags
+            REGISTRY=classic-local VERSION=ci containers/build
+            printf 'REGISTRY=classic-local\nVERSION=ci\n' > deployment/vm/images.env
+      - run:
+          name: Set up and start
+          command: deployment/selfhost/selfhost setup && deployment/selfhost/selfhost up
+      - run: deployment/selfhost/smoke-test
+      - run:
+          name: Logs
+          when: on_fail
+          command: deployment/selfhost/selfhost compose logs --tail 300
+      - slack-notify-job-failure
+
   push-containers-to-gcp:
     executor: in-container
     steps:
@@ -419,6 +445,12 @@ workflows:
             - build-backend
             - build-blazor # etags
 
+      - selfhost:
+          requires:
+            - build-client
+            - build-backend
+            - build-blazor
+
       # pre-deploy, in parallel with integration-tests
       - push-assets-to-gcp:
           context:
@@ -471,5 +503,6 @@ workflows:
             - build-backend
             - build-blazor
             - gcp-containers-test
+            - selfhost
             # - integration-tests
             - static-checks

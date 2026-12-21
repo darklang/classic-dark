@@ -182,6 +182,116 @@ let claimLock (event : T) (n : Notification) : Task<Result<unit, string>> =
     else return Error $"LockError: Invalid count: {rowCount}"
   }
 
+/// Which queue carries the notifications (Config.queueBackend). Mutable only so that the
+/// tests can run against both.
+let mutable backend = Config.queueBackend
+
+/// -----------------
+/// Postgres (DARK_CONFIG_QUEUE_BACKEND=postgres, for installs without Google Cloud)
+/// The same contract as Pub/Sub: a delivered notification is hidden until its ack deadline,
+/// acknowledging deletes it, and one that isn't acknowledged in time is delivered again.
+/// -----------------
+module PostgresQueue =
+  let private channel = "queue_notifications"
+
+  // Set when a notification is inserted (LISTEN/NOTIFY), so dequeue needn't poll often.
+  let private wakeUp = new System.Threading.SemaphoreSlim(0, 1)
+
+  let private signal () =
+    try
+      wakeUp.Release() |> ignore<int>
+    with
+    | :? System.Threading.SemaphoreFullException -> ()
+
+  /// One connection per process that LISTENs, reconnecting if it fails. Polling (dequeue's
+  /// timeout) covers the gaps.
+  let private listener : Lazy<unit> =
+    lazy
+      (backgroundTask {
+        while true do
+          try
+            let cs =
+              NpgsqlConnectionStringBuilder(
+                LibService.DBConnection.connectionString,
+                Pooling = false,
+                KeepAlive = 30
+              )
+            use conn = new NpgsqlConnection(string cs)
+            conn.Notification.Add(fun _ -> signal ())
+            do! conn.OpenAsync()
+            use cmd = new NpgsqlCommand($"LISTEN {channel}", conn)
+            let! (_ : int) = cmd.ExecuteNonQueryAsync()
+            signal () // anything inserted while we weren't listening
+            while true do
+              do! conn.WaitAsync()
+          with
+          | e ->
+            Telemetry.addException [] e
+            do! Task.Delay 1000
+       }
+       |> ignore<Task<unit>>)
+
+  let private ackDeadlineSeconds = 60 // as the Pub/Sub subscription's
+
+  let private claim (count : int) : Task<List<Notification>> =
+    Sql.query
+      "UPDATE queue_notifications
+          SET delivery_attempt = delivery_attempt + 1,
+              deliver_after = CURRENT_TIMESTAMP + make_interval(secs => @deadline)
+        WHERE id IN (
+          SELECT id FROM queue_notifications
+           WHERE deliver_after <= CURRENT_TIMESTAMP
+           ORDER BY deliver_after
+           LIMIT @count
+           FOR UPDATE SKIP LOCKED)
+        RETURNING id, event_id, canvas_id, delivery_attempt, enqueued_at"
+    |> Sql.parameters [ "count", Sql.int count
+                        "deadline", Sql.int ackDeadlineSeconds ]
+    |> Sql.executeAsync (fun read ->
+      let id = string (read.int64 "id")
+      { data = { id = read.uuid "event_id"; canvasID = read.uuid "canvas_id" }
+        deliveryAttempt = read.int "delivery_attempt"
+        timeInQueue = (Instant.now () - read.instant "enqueued_at").ToTimeSpan()
+        pubSubMessageID = id
+        pubSubAckID = id })
+
+  /// Like a Pub/Sub pull: returns what's due, else waits up to 5 s for something to arrive.
+  let dequeue (count : int) : Task<List<Notification>> =
+    task {
+      listener.Force()
+      match! claim count with
+      | [] ->
+        let! (_ : bool) = wakeUp.WaitAsync(System.TimeSpan.FromSeconds 5.0)
+        return! claim count
+      | found -> return found
+    }
+
+  let createNotifications (canvasID : CanvasID) (ids : List<EventID>) : Task<unit> =
+    Sql.query
+      "WITH inserted AS (
+         INSERT INTO queue_notifications (event_id, canvas_id)
+         SELECT unnest(@ids), @canvasID
+         RETURNING 1)
+       SELECT pg_notify('queue_notifications', count(*)::text) FROM inserted"
+    |> Sql.parameters [ "ids", Sql.uuidArray (List.toArray ids)
+                        "canvasID", Sql.uuid canvasID ]
+    |> Sql.executeStatementAsync
+
+  /// Deliver again in [seconds] seconds
+  let setDeadline (n : Notification) (seconds : int) : Task<unit> =
+    Sql.query
+      "UPDATE queue_notifications
+          SET deliver_after = CURRENT_TIMESTAMP + make_interval(secs => @seconds)
+        WHERE id = @id"
+    |> Sql.parameters [ "id", Sql.int64 (int64 n.pubSubAckID)
+                        "seconds", Sql.int seconds ]
+    |> Sql.executeStatementAsync
+
+  let acknowledge (n : Notification) : Task<unit> =
+    Sql.query "DELETE FROM queue_notifications WHERE id = @id"
+    |> Sql.parameters [ "id", Sql.int64 (int64 n.pubSubAckID) ]
+    |> Sql.executeStatementAsync
+
 /// -----------------
 /// PubSub
 /// -----------------
@@ -290,7 +400,7 @@ let subscriber : Lazy<Task<SubscriberServiceApiClient>> =
 
 /// Gets as many messages as allowed the next available notification in the queue, or None if it doesn't find
 /// one within a timeout
-let dequeue (count : int) : Task<List<Notification>> =
+let private dequeuePubSub (count : int) : Task<List<Notification>> =
   task {
     let! subscriber = subscriber.Force()
     // We set a deadline in case we get the shutdown signal. We want to go back to
@@ -337,9 +447,16 @@ let dequeue (count : int) : Task<List<Notification>> =
 
 
 
+let dequeue (count : int) : Task<List<Notification>> =
+  match backend with
+  | Config.PubSub -> dequeuePubSub count
+  | Config.Postgres -> PostgresQueue.dequeue count
+
 let createNotifications (canvasID : CanvasID) (ids : List<EventID>) : Task<unit> =
   task {
-    if ids <> [] then
+    if ids <> [] && backend = Config.Postgres then
+      do! PostgresQueue.createNotifications canvasID ids
+    else if ids <> [] then
       let! publisher = publisher.Force()
       let messages =
         ids
@@ -384,35 +501,45 @@ let enqueue
 let requeueEvent (n : Notification) (delay : NodaTime.Duration) : Task<unit> =
   task {
     Telemetry.addTag "queue.requeue_delay_ms" delay.TotalMilliseconds
-    let! subscriber = subscriber.Force()
     let delay = min 600 (int delay.TotalSeconds)
     let delay = max 0 delay
     Telemetry.addTag "queue.requeue_delay_actual_ms" (delay * 1000)
-    return!
-      subscriber.ModifyAckDeadlineAsync(
-        subscriptionName,
-        [ n.pubSubAckID ],
-        int delay
-      )
+    match backend with
+    | Config.Postgres -> return! PostgresQueue.setDeadline n delay
+    | Config.PubSub ->
+      let! subscriber = subscriber.Force()
+      return!
+        subscriber.ModifyAckDeadlineAsync(
+          subscriptionName,
+          [ n.pubSubAckID ],
+          int delay
+        )
   }
 
 /// Tell PubSub not to try again for 5 minutes
 let extendDeadline (n : Notification) : Task<unit> =
   task {
-    let! subscriber = subscriber.Force()
-    return!
-      subscriber.ModifyAckDeadlineAsync(
-        subscriptionName,
-        [ n.pubSubAckID ],
-        LD.queueAllowedExecutionTimeInSeconds ()
-      )
+    match backend with
+    | Config.Postgres ->
+      return! PostgresQueue.setDeadline n (LD.queueAllowedExecutionTimeInSeconds ())
+    | Config.PubSub ->
+      let! subscriber = subscriber.Force()
+      return!
+        subscriber.ModifyAckDeadlineAsync(
+          subscriptionName,
+          [ n.pubSubAckID ],
+          LD.queueAllowedExecutionTimeInSeconds ()
+        )
   }
 
 /// Tell PubSub that we have handled this event. This drops the event.
 let acknowledgeEvent (n : Notification) : Task<unit> =
   task {
-    let! subscriber = subscriber.Force()
-    return! subscriber.AcknowledgeAsync(subscriptionName, [ n.pubSubAckID ])
+    match backend with
+    | Config.Postgres -> return! PostgresQueue.acknowledge n
+    | Config.PubSub ->
+      let! subscriber = subscriber.Force()
+      return! subscriber.AcknowledgeAsync(subscriptionName, [ n.pubSubAckID ])
   }
 
 
@@ -439,15 +566,23 @@ let requeueSavedEvents (canvasID : CanvasID) (handlerName : string) : Task<unit>
 
 /// Events still waiting in events_v2 whose handler isn't paused or blocked (paused
 /// ones are re-notified when someone unpauses them, see requeueSavedEvents).
+/// With the Postgres queue, notifications survive restarts, so only events that have none
+/// (e.g. loaded from an account archive) need one.
 let loadWaitingEventIDs () : Task<List<CanvasID * EventID>> =
+  let withoutNotification =
+    match backend with
+    | Config.Postgres ->
+      "AND NOT EXISTS (SELECT 1 FROM queue_notifications n WHERE n.event_id = e.id)"
+    | Config.PubSub -> ""
   Sql.query
-    "SELECT e.canvas_id, e.id
+    $"SELECT e.canvas_id, e.id
      FROM events_v2 e
      WHERE NOT EXISTS (
        SELECT 1 FROM scheduling_rules r
        WHERE r.canvas_id = e.canvas_id
          AND r.event_space = e.module
          AND r.handler_name = e.name)
+     {withoutNotification}
      LIMIT 100000" // don't go overboard
   |> Sql.executeAsync (fun read -> (read.uuid "canvas_id", read.uuid "id"))
 
@@ -470,8 +605,10 @@ let renotifyWaitingEvents () : Task<int> =
 
 let init () : Task<unit> =
   task {
-    let! (_ : PublisherServiceApiClient) = publisher.Force()
-    let! (_ : SubscriberServiceApiClient) = subscriber.Force()
+    if backend = Config.PubSub then
+      let! (_ : PublisherServiceApiClient) = publisher.Force()
+      let! (_ : SubscriberServiceApiClient) = subscriber.Force()
+      ()
     return ()
   }
 

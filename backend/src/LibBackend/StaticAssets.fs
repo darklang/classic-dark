@@ -69,14 +69,17 @@ type UrlType =
   | Long
 
 let url (canvasName : CanvasName.T) (deployHash : string) (t : UrlType) : string =
-  let domain =
-    match t with
-    | Short -> ".darksa.com"
-    | Long -> ".darkstaticassets.com"
+  let scheme, domain =
+    match LibBackend.Config.staticAssetsHost, t with
+    | Some host, _ when host.StartsWith "http://" -> "http", host.Substring 7
+    | Some host, _ when host.StartsWith "https://" -> "https", host.Substring 8
+    | Some host, _ -> "https", host
+    | None, Short -> "https", "darksa.com"
+    | None, Long -> "https", "darkstaticassets.com"
 
   let apphash = appHash canvasName
 
-  $"https://{canvasName}{domain}/{apphash}/{deployHash}"
+  $"{scheme}://{canvasName}.{domain}/{apphash}/{deployHash}"
 
 // CLEANUP could instrument this to error on bad deploy hash, maybe also
 // unknown file

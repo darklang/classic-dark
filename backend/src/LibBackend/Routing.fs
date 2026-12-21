@@ -205,7 +205,10 @@ type CanvasSource =
   | CustomDomain of string
 
 
-let canvasSourceFromHost (host : string) : CanvasSource =
+/// DARK_CONFIG_BWDSERVER_HOST without its port: canvases are served at <canvas>.<this>
+let appsDomain : string = LibBackend.Config.bwdServerContentHost.Split(':')[0]
+
+let canvasSourceFromHostIn (appsDomain : string) (host : string) : CanvasSource =
   match host.Split [| '.' |] with
   // Route *.darkcustomdomain.com same as we do *.builtwithdark.com - it's just
   // another load balancer. This is a minor concern, but a nice feeling for users
@@ -219,7 +222,16 @@ let canvasSourceFromHost (host : string) : CanvasSource =
     Bwd a
   | [| "builtwithdark"; "localhost" |]
   | [| "builtwithdark"; "com" |] -> Bwd "builtwithdark"
+  // <canvas>.<appsDomain>, for installs on another domain (self-hosting)
+  | _ when
+    host.EndsWith("." + appsDomain)
+    && not (host.Substring(0, host.Length - appsDomain.Length - 1).Contains('.'))
+    ->
+    Bwd(host.Substring(0, host.Length - appsDomain.Length - 1))
   | _ -> CustomDomain host
+
+let canvasSourceFromHost (host : string) : CanvasSource =
+  canvasSourceFromHostIn appsDomain host
 
 
 let sanitizeUrlPath (path : string) : string =

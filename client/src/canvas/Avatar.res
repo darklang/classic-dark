@@ -15,7 +15,7 @@ let filterAvatarsByTlid = (avatars: list<Avatar.t>, tlid: TLID.t): list<Avatar.t
     }
   )
 
-let avatarUrl = (email: string, name: option<string>): string => {
+let gravatarUrl = (email: string, name: option<string>): string => {
   // Digest.string is ReScript's MD5
   let digestedEmail = Digest.to_hex(Digest.string(email))
   let fallback = (name: option<string>) =>
@@ -41,6 +41,33 @@ let avatarUrl = (email: string, name: option<string>): string => {
   (digestedEmail ++
   ("?d=" ++ Js_global.encodeURI(fallback(name))))
 }
+
+// A circle with the name's first letter, drawn here: no outside service
+let localAvatarUrl = (name: option<string>): string => {
+  let letter = switch name {
+  | Some(name) =>
+    let first = name |> String.slice(~from=0, ~to_=1) |> String.toUppercase
+    if Js.Re.test_(%re("/^[A-Z0-9]$/"), first) {
+      first
+    } else {
+      "?"
+    }
+  | None => "?"
+  }
+  "data:image/svg+xml," ++
+  Js_global.encodeURIComponent(
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='16' fill='#6f6f6f'/><text x='16' y='21' font-size='14' font-family='sans-serif' text-anchor='middle' fill='#fff'>" ++
+    letter ++ "</text></svg>",
+  )
+}
+
+// Gravatar (an outside service) only on darklang.com itself, not on self-hosted installs
+let avatarUrl = (email: string, name: option<string>): string =>
+  if Webapi.Dom.location->Webapi.Dom.Location.origin != "https://darklang.com" {
+    localAvatarUrl(name)
+  } else {
+    gravatarUrl(email, name)
+  }
 
 module Styles = {
   let main = %twc("p-0 w-12 h-12 border-3 rounded-full border-solid border-purple")

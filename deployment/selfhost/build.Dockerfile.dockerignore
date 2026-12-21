@@ -1,0 +1,16 @@
+# Context for build.Dockerfile: the source only, not local build output or dependencies
+.git
+node_modules
+lib
+rundir
+backend/Build
+backend/packages
+backend/paket-files
+backend/static
+**/obj
+deployment/vm/env
+deployment/vm/secrets
+deployment/selfhost/site.env
+deployment/selfhost/backups
+deployment/selfhost/static-assets
+deployment/selfhost/imports

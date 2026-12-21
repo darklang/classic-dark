@@ -1,0 +1,4 @@
+site.env
+static-assets/
+backups/
+exports/

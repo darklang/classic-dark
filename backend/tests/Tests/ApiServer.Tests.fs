@@ -924,9 +924,7 @@ let cookies =
       })
     [ (local,
        Some("test", pw),
-       (302,
-        Some "max-age=604800; domain=darklang.localhost; path=/; httponly",
-        Some "/a/test"))
+       (302, Some "max-age=604800; path=/; samesite=lax; httponly", Some "/a/test"))
       (local,
        Some("test", ""),
        (302, None, Some "/login?error=Invalid+username+or+password"))
@@ -938,7 +936,7 @@ let cookies =
        Some("test", pw),
        (302,
         // Prod would also have the secure header, but that's a config var so we don't have that here
-        Some "max-age=604800; domain=darklang.com; path=/; httponly",
+        Some "max-age=604800; path=/; samesite=lax; httponly",
         Some "/a/test"))
       (prod,
        Some("test", ""),
@@ -948,7 +946,97 @@ let cookies =
        (302, None, Some "/login?error=Invalid+username+or+password"))
       (local, None, (302, None, Some "/login?error=Invalid+username+or+password")) ]
 
-let tests = testList "ApiServer" [ permissions; cookies ]
+let loginProtections =
+  let pw = "fVm2CUePzGKCwoEQQdNJktUQ"
+  // POST /login with these form fields and headers: (status, location)
+  let post (fields : List<string * string>) (headers : List<string * string>) =
+    task {
+      let handler = new HttpClientHandler(AllowAutoRedirect = false)
+      let client = new HttpClient(handler)
+      use req =
+        new HttpRequestMessage(
+          HttpMethod.Post,
+          $"http://darklang.localhost:{TestConfig.apiServerNginxPort}/login"
+        )
+      req.Content <-
+        new FormUrlEncodedContent(fields |> List.map Tuple2.toKeyValuePair)
+      for (k, v) in headers do
+        req.Headers.Add(k, v)
+      let! resp = client.SendAsync(req)
+      let location =
+        if resp.Headers.Location = null then "" else string resp.Headers.Location
+      return (int resp.StatusCode, location)
+    }
+  testTask "login: rate limit, redirects, other sites" {
+    // A client address of its own (the last X-Forwarded-For entry), so other tests'
+    // logins from 127.0.0.1 don't count
+    let client = [ "X-Forwarded-For", "198.51.100.1, 203.0.113.77" ]
+    let! r = post [ "username", "test"; "password", pw ] client
+    Expect.equal r (302, "/a/test") "works before any failure"
+    for _ in 1..10 do
+      let! (_ : int * string) =
+        post [ "username", "no-such-user"; "password", "wrong" ] client
+      ()
+    let! r = post [ "username", "test"; "password", pw ] client
+    Expect.equal
+      r
+      (302, "/login?error=Too+many+failed+attempts.+Try+again+in+a+few+minutes.")
+      "the right password is refused once the address has too many failures"
+    let! r =
+      post [ "username", "test"; "password", pw ] [
+        "X-Forwarded-For", "203.0.113.77, 198.51.100.2"
+      ]
+    Expect.equal r (302, "/a/test") "another address isn't limited"
+
+    // 20 failures for one username, from addresses of their own: the username is limited,
+    // except from an address that has logged in to it before (its owner's)
+    let owner = [ "X-Forwarded-For", "198.51.100.4" ]
+    let! r = post [ "username", "paul"; "password", "what" ] owner
+    Expect.equal r (302, "/a/paul") "the owner logs in"
+    for i in 1..20 do
+      let! (_ : int * string) =
+        post [ "username", "paul"; "password", "wrong" ] [
+          "X-Forwarded-For", $"192.0.2.{i}"
+        ]
+      ()
+    let! r =
+      post [ "username", "paul"; "password", "what" ] [
+        "X-Forwarded-For", "192.0.2.99"
+      ]
+    Expect.equal
+      r
+      (302, "/login?error=Too+many+failed+attempts.+Try+again+in+a+few+minutes.")
+      "a new address is refused for that username"
+    let! r = post [ "username", "paul"; "password", "what" ] owner
+    Expect.equal r (302, "/a/paul") "its owner's address isn't locked out"
+
+    let other = [ "X-Forwarded-For", "198.51.100.3" ]
+    let! r =
+      post
+        [ "username", "test"
+          "password", pw
+          "redirect", "https://evil.example/a/test" ]
+        other
+    Expect.equal r (302, "/a/test") "no redirect to another site"
+    let! r =
+      post [ "username", "test"; "password", pw; "redirect", "//evil.example" ] other
+    Expect.equal r (302, "/a/test") "no protocol-relative redirect"
+    let! r =
+      post
+        [ "username", "test"; "password", pw; "redirect", "/\t/evil.example" ]
+        other
+    Expect.equal r (302, "/a/test") "no control characters"
+    let! r =
+      post [ "username", "test"; "password", pw; "redirect", "/a/test-x" ] other
+    Expect.equal r (302, "/a/test-x") "redirects within the site"
+    let! r =
+      post
+        [ "username", "test"; "password", pw ]
+        (("Origin", "https://evil.example") :: other)
+    Expect.equal r (403, "") "a form posted from another site is refused"
+  }
+
+let tests = testList "ApiServer" [ permissions; cookies; loginProtections ]
 
 open Microsoft.Extensions.Hosting
 

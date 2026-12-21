@@ -29,6 +29,10 @@ and `backend/src/LibBackend/Config.fs` list them all). Production's non-secret v
 | `DARK_CONFIG_ROLLBAR_*`, `_HONEYCOMB_*`, `_TELEMETRY_EXPORTER` | error reporting and traces |
 | `DARK_CONFIG_USE_LOGIN_DARKLANG_COM_FOR_LOGIN` | log in through login.darklang.com |
 
+Optional, unset in production (self-hosted installs set them, `../selfhost`):
+`DARK_CONFIG_QUEUE_BACKEND` (`pubsub` if unset, or `postgres`) and
+`DARK_CONFIG_STATIC_ASSETS_HOST` (customers' static asset URLs; darksa.com if unset).
+
 `compose.yml` adds the database host and the .NET memory settings (workstation GC, a fixed
 gen0 budget, no tiered PGO; the comments there say why).
 

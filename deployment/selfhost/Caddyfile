@@ -1,0 +1,76 @@
+# Self-hosted install: production's routing (deployment/vm/caddy/Caddyfile) with your hostnames
+# (site.env). MODE=public: HTTPS, a certificate per hostname from Let's Encrypt on its first
+# visit, so no DNS-provider credentials (domaincheck approves only existing canvases and custom
+# domains). MODE=local: plain HTTP on *.localhost, for a laptop.
+{
+	email {$ACME_EMAIL}
+	acme_ca {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
+	on_demand_tls {
+		ask http://domaincheck:8080/check
+	}
+}
+
+(tls-public) {
+	tls {
+		on_demand
+	}
+}
+(tls-local) {
+}
+
+(headers) {
+	header X-Content-Type-Options nosniff
+	header -Server
+}
+
+# ------------------------------------------------------------------ the editor
+{$SCHEME}://{$EDITOR_HOST} {
+	import headers
+	request_body {
+		max_size 100MB
+	}
+	encode zstd gzip
+	# The editor's live updates (Soketi)
+	handle_path /pusher/* {
+		reverse_proxy soketi:6001
+	}
+	@apiserver path_regexp apiserver (/a/|/api/|/login|/logout|/check-apiserver)
+	handle @apiserver {
+		reverse_proxy apiserver:9001
+	}
+	handle {
+		redir * /login
+	}
+}
+
+# The editor's JS, CSS and fonts, from this checkout's build (backend/static)
+{$SCHEME}://{$STATIC_HOST} {
+	import headers
+	header Access-Control-Allow-Origin *
+	encode zstd gzip
+	root * /srv/static
+	file_server
+}
+
+# ------------------------------------------------------------------ users' apps
+# <canvas>.APPS_HOST
+{$SCHEME}://*.{$APPS_HOST} {
+	import tls-{$MODE}
+	reverse_proxy bwdserver:11001
+}
+
+# Customers' static assets (ported from another install): <canvas>.ASSETS_HOST/<apphash>/<deploy>/...
+{$SCHEME}://*.{$ASSETS_HOST} {
+	import tls-{$MODE}
+	import headers
+	@root path /
+	respond @root 404
+	root * /srv/static-assets
+	file_server
+}
+
+# Custom domains (rows in custom_domains), pointed at this server
+{$SCHEME}:// {
+	import tls-{$MODE}
+	reverse_proxy bwdserver:11001
+}

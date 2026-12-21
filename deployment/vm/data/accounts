@@ -15,6 +15,10 @@
 #   data/accounts restore <username|file.sql.gz>  load an archive back, in one transaction (fetched
 #                                      from the bucket if it isn't here). Refuses if the username, a
 #                                      canvas name or a domain is taken.
+#   data/accounts export  <username>   port-out: archive + verify, plus the static asset files of the
+#                                      account's canvases and the schema's migrations, in one file,
+#                                      archive/<username>.export.tar, which a self-hosted install loads
+#                                      with `deployment/selfhost/selfhost import` (see its README)
 #   data/accounts batch <N> [--delete] [<k>/<n>]  archive + verify + upload (+ delete) the N least
 #                                      recently used inactive accounts that have no archive yet.
 #                                      With k/n, only share k of n (run n of these in parallel).
@@ -34,9 +38,10 @@
 set -euo pipefail
 trap 'echo "data/accounts: failed at line $LINENO" >&2' ERR
 cd "$(dirname "$0")/.." || exit 1
-DIR=/mnt/classic/archive
+# ARCHIVE_DIR, COMPOSE_PROJECT_NAME, STATIC_ASSETS_SOURCE: for other installs (deployment/selfhost)
+DIR=${ARCHIVE_DIR:-/mnt/classic/archive}
 mkdir -p "$DIR"; chmod 700 "$DIR"
-C=(docker compose -p classic --env-file images.env)
+C=(docker compose -p "${COMPOSE_PROJECT_NAME:-classic}" --env-file images.env)
 meta() { curl -fsS -H Metadata-Flavor:Google "http://metadata.google.internal/computeMetadata/v1/instance/$1"; }
 bucket() { echo "gs://dark-$(meta name)-account-archives"; }
 mget() { python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2]) or '')" "$DIR/$1.json" "$2"; }
@@ -256,6 +261,34 @@ SQL
   echo "restored $u ($a). Its canvases are inactive (keep_active false) until set otherwise."
 }
 
+# The files of customers' static asset deploys: <apphash>/<deployhash>/... (see StaticAssets.fs)
+STATIC_ASSETS_SOURCE=${STATIC_ASSETS_SOURCE:-gs://dark-static-assets}
+app_hash() {  # StaticAssets.appHash: sha1(canvas + "SOME SALT HERE" + suffix), url-safe base64, lowercase
+  python3 -c 'import sys,hashlib,base64; print(base64.urlsafe_b64encode(hashlib.sha1((sys.argv[1] + "SOME SALT HERE" + sys.argv[2]).encode()).digest()).decode().rstrip("=").lower()[:63])' "$1" "$2"
+}
+
+cmd_export() {
+  local u=$1 a stage salt c h out; valid_user "$u"
+  cmd_archive "$u"; cmd_verify "$u"
+  a=$(mget "$u" account_id)
+  stage=$(mktemp -d "$DIR/export.XXXXXX")
+  cp "$DIR/$u.sql.gz" "$stage/"; cp "$DIR/$u.json" "$stage/manifest.json"
+  psql_db "$DB" <<<"SELECT name FROM system_migrations ORDER BY name" > "$stage/migrations.txt"
+  salt=$(sed -n 's/^DARK_CONFIG_STATIC_ASSETS_SALT_SUFFIX=//p' env/app.env)
+  for c in $(psql_db "$DB" <<<"SELECT DISTINCT c.name FROM canvases c JOIN static_asset_deploys s ON s.canvas_id = c.id WHERE c.account_id = '$a'"); do
+    h=$(app_hash "$c" "$salt"); mkdir -p "$stage/static-assets"
+    if [[ $STATIC_ASSETS_SOURCE == gs://* ]]; then
+      gcloud storage cp -r "$STATIC_ASSETS_SOURCE/$h" "$stage/static-assets/" >/dev/null
+    elif [[ -d $STATIC_ASSETS_SOURCE/$h ]]; then
+      cp -R "$STATIC_ASSETS_SOURCE/$h" "$stage/static-assets/"
+    fi
+    echo "static assets of $c: $(du -sh "$stage/static-assets/$h" 2>/dev/null | cut -f1 || echo none)"
+  done
+  out=$DIR/$u.export.tar
+  (umask 077; tar -cf "$out.tmp" -C "$stage" .); mv "$out.tmp" "$out"; rm -rf "$stage"
+  echo "exported $u: $out ($(du -h "$out" | cut -f1)). It holds the account's secrets and password hash: send it privately."
+}
+
 cmd_batch() {
   local n=$1 del=${2:-} shard=${3:-0/1}
   [[ $n =~ ^[0-9]+$ && $shard =~ ^([0-9]+)/([0-9]+)$ ]] || { echo "usage: $0 batch <N> [--delete] [<k>/<n>]" >&2; exit 2; }
@@ -284,6 +317,7 @@ case ${1:-} in
   upload)  cmd_upload "${2:?username}" ;;
   delete)  cmd_delete "${2:?username}" ;;
   restore) cmd_restore "${2:?username or file}" ;;
+  export)  cmd_export "${2:?username}" ;;
   batch)   cmd_batch "${2:?N}" "${3:-}" "${4:-}" ;;
-  *) sed -n '3,28p' "$0"; exit 2 ;;
+  *) sed -n '3,32p' "$0"; exit 2 ;;
 esac

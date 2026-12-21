@@ -162,6 +162,21 @@ let pusherSettings : Lazy<PusherSettings> =
 // -------------------------
 // Queues
 // -------------------------
+type QueueBackend =
+  | PubSub
+  | Postgres
+
+/// What wakes the queue workers: Google Pub/Sub (unset, production), or Postgres itself
+/// ("postgres": a table plus LISTEN/NOTIFY, for installs without Google Cloud). Either way the
+/// events are in events_v2.
+let queueBackend =
+  match optionalEnv "DARK_CONFIG_QUEUE_BACKEND" with
+  | None
+  | Some "pubsub" -> PubSub
+  | Some "postgres" -> Postgres
+  | Some v ->
+    failwith $"DARK_CONFIG_QUEUE_BACKEND must be pubsub or postgres, not {v}"
+
 let queuePubSubProjectID = string "DARK_CONFIG_QUEUE_PUBSUB_PROJECT_ID"
 
 let queuePubSubTopicName = string "DARK_CONFIG_QUEUE_PUBSUB_TOPIC_NAME"
@@ -188,5 +203,10 @@ let browserReloadEnabled = bool "DARK_CONFIG_BROWSER_RELOAD_ENABLED"
 let hashStaticFilenames = bool "DARK_CONFIG_HASH_STATIC_FILENAMES"
 
 let staticAssetsSaltSuffix = string "DARK_CONFIG_STATIC_ASSETS_SALT_SUFFIX"
+
+/// Customers' static assets are at <canvas>.<this host>/... (e.g. "assets.example.com", or
+/// "http://assets.localhost:8080"; https unless a scheme is given). Unset/"none": production's
+/// darksa.com and darkstaticassets.com.
+let staticAssetsHost = optionalEnv "DARK_CONFIG_STATIC_ASSETS_HOST"
 
 let useLoginDarklangComForLogin = bool "DARK_CONFIG_USE_LOGIN_DARKLANG_COM_FOR_LOGIN"

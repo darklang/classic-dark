@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016  # $POSTGRES_* expand in the container
+# End-to-end check of a running self-hosted install (MODE=local), as a user would use it, through
+# Caddy: create an account, log in, load the editor, add handlers, call them on the canvas's own
+# hostname, run a worker, and check user code's network isolation. CI runs it on a fresh install
+# (.circleci/continue.yml, selfhost); you can run it on yours. It adds an account smoke<random>.
+#
+#   deployment/selfhost/smoke-test
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+S="$HERE/selfhost"
+pass=0; fail=0
+check() { local name=$1; shift
+  if out=$("$@" 2>&1); then echo "PASS  $name"; pass=$((pass + 1))
+  else echo "FAIL  $name"; echo "      ${out:0:600}"; fail=$((fail + 1)); fi; }
+
+# shellcheck disable=SC1091
+. "$HERE/site.env"
+DOMAIN=${DOMAIN:-localhost}; PORT=${HTTP_PORT:-8080}
+EDITOR=${EDITOR_HOST:-dark.$DOMAIN}; STATIC=${STATIC_HOST:-static.$EDITOR}; APPS=${APPS_HOST:-apps.$DOMAIN}
+[ "${MODE:-local}" = local ] || { echo "smoke-test: for MODE=local only" >&2; exit 2; }
+# Every hostname to Caddy on this machine
+c() { curl -sS --max-time 60 --connect-to "::127.0.0.1:$PORT" "$@"; }
+psql_() { "$S" compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -qtAX -c "$1"' sh "$1"; }
+
+U=smoke$(LC_ALL=C tr -dc 'a-z0-9' < /dev/urandom | head -c 8 || true)
+PW=$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 24 || true)
+JAR=$(mktemp); HDRS=$(mktemp); PAGE=$(mktemp); trap 'rm -f "$JAR" "$HDRS" "$PAGE"' EXIT
+E="http://$EDITOR:$PORT"
+
+echo "== accounts and login ($U)"
+check "no dev accounts with known passwords" test -z "$(psql_ "SELECT username FROM accounts WHERE username IN ('dark', 'paul', 'test', 'test_admin')")"
+check "add-user" bash -c "printf '%s\n' '$PW' | '$S' add-user $U $U@example.com --password-stdin"
+check "a wrong password is refused" bash -c "c() { curl -sS --connect-to '::127.0.0.1:$PORT' \"\$@\"; }; c -o /dev/null -w '%{redirect_url}' -d 'username=$U&password=wrong-password' '$E/login' | grep -q 'error=Invalid'"
+login=$(c -c "$JAR" -D "$HDRS" -o /dev/null -w '%{http_code} %{redirect_url}' --data-urlencode "username=$U" --data-urlencode "password=$PW" "$E/login")
+check "login with the password" test "$login" = "302 $E/a/$U"
+check "session cookie: HttpOnly, SameSite=Lax" grep -qi '^set-cookie: __session=.*samesite=lax; httponly' "$HDRS"
+check "the login page names no outside host" bash -c "! curl -sS --connect-to '::127.0.0.1:$PORT' '$E/login' | grep -Eo '(src|href|action)=\"(https?:)?//[^\"]*' | grep -v '$EDITOR'"
+
+echo "== the editor"
+c -b "$JAR" "$E/a/$U" > "$PAGE"
+csrf=$(sed -n 's/.*const csrfToken = "\([^"]*\)".*/\1/p' "$PAGE" | head -1)
+check "editor page loads" test -n "$csrf"
+check "editor loads nothing from outside hosts" bash -c "! grep -Eo '(src|href)=\"(https?:)?//[^\"]*' '$PAGE' | grep -v '//${STATIC}[:/]' | grep -v 'docs.darklang.com\\|github.com\\|discord'"
+check "no analytics or third-party CDNs" bash -c "! grep -Ei 'heapanalytics|fullstory|googleapis|gstatic|cdnjs|builtwithdark.com|darksa.com' '$PAGE'"
+for f in app.js app.css blazor/dotnet.js vendor/fontawesome/css/all.min.css vendor/fonts/fonts.css; do
+  check "static file $f" test "$(c -o /dev/null -w '%{http_code}' "http://$STATIC:$PORT/$f")" = 200
+done
+check "initial_load" test "$(c -b "$JAR" -o /dev/null -w '%{http_code}' "$E/api/$U/v1/initial_load")" = 200
+
+echo "== handlers, through bwdserver at $U.$APPS"
+# Ops as the editor sends them (client types JSON)
+i=100
+id() { i=$((i + 1)); echo $((900000 + i)); }
+str() { echo "[\"EString\",$(id),\"$1\"]"; }
+call() { local m=$1 f=$2 v=$3; shift 3; local args; args=$(IFS=,; echo "$*")
+  echo "[\"EFnCall\",$(id),[\"Stdlib\",{\"module_\":\"$m\",\"function_\":\"$f\",\"version\":$v}],[$args],[\"NoRail\"]]"; }
+handler() { local tlid=$1 spec=$2 ast=$3
+  echo "[\"SetHandler\",$tlid,{\"x\":0,\"y\":0},{\"tlid\":$tlid,\"pos\":{\"x\":0,\"y\":0},\"ast\":$ast,\"spec\":$spec}]"; }
+http() { echo "[\"HTTP\",\"$1\",\"GET\",{\"moduleID\":$(id),\"nameID\":$(id),\"modifierID\":$(id)}]"; }
+worker() { echo "[\"Worker\",\"$1\",{\"moduleID\":$(id),\"nameID\":$(id),\"modifierID\":$(id)}]"; }
+fetch() { call HttpClient get 5 "$(str "$1")" '["ERecord",'"$(id)"',[]]' '["ERecord",'"$(id)"',[]]'; }
+ops="[$(handler 11 "$(http /hello)" "$(str "hello from $U")"),
+  $(handler 12 "$(http /emit)" "$(call "" emit 1 "$(str "an event")" "$(str queued)")"),
+  $(handler 13 "$(worker queued)" "$(str "done")"),
+  $(handler 14 "$(http /out)" "$(fetch https://example.com/)"),
+  $(handler 15 "$(http /metadata)" "$(fetch http://169.254.169.254/computeMetadata/v1/)"),
+  $(handler 16 "$(http /internal)" "$(fetch http://apiserver:9001/check-apiserver)")]"
+body="{\"ops\":$ops,\"opCtr\":1,\"clientOpCtrID\":\"$(cat /proc/sys/kernel/random/uuid 2> /dev/null || uuidgen | tr '[:upper:]' '[:lower:]')\"}"
+check "add handlers (add_op)" bash -c "curl -sS -f --connect-to '::127.0.0.1:$PORT' -b '$JAR' -H 'X-CSRF-Token: $csrf' -H 'Content-Type: application/json' --data-binary \"\$1\" '$E/api/$U/v1/add_op' -o /dev/null" _ "$body"
+A="http://$U.$APPS:$PORT"
+check "GET /hello on the canvas's hostname" bash -c "curl -sS --connect-to '::127.0.0.1:$PORT' '$A/hello' | grep -q 'hello from $U'"
+
+echo "== a worker"
+c -o /dev/null "$A/emit"
+done=
+for _ in $(seq 1 30); do
+  done=$(psql_ "SELECT count(*) FROM stored_events_v2 s JOIN canvases c ON c.id = s.canvas_id WHERE c.name = '$U' AND s.module = 'WORKER' AND s.path = 'queued'")
+  left=$(psql_ "SELECT count(*) FROM events_v2 e JOIN canvases c ON c.id = e.canvas_id WHERE c.name = '$U'")
+  [ "$done" -ge 1 ] && [ "$left" = 0 ] && break
+  sleep 1
+done
+check "the queue worker ran the event (Postgres queue)" test "$done" -ge 1 -a "$left" = 0
+
+echo "== user code's network (tunnel2)"
+check "user code reaches the internet" bash -c "curl -sS --connect-to '::127.0.0.1:$PORT' '$A/out' | grep -q 'Example Domain'"
+check "user code can't reach the metadata server" bash -c "! curl -sS --connect-to '::127.0.0.1:$PORT' '$A/metadata' | grep -qi 'computeMetadata\\|instance'"
+check "user code can't reach the servers" bash -c "! curl -sS --connect-to '::127.0.0.1:$PORT' '$A/internal' | grep -q 'this is apiserver'"
+in_api() { "$S" compose exec -T apiserver curl -sS --max-time 8 --proxy socks5h://tunnel2:1080 "$@"; }
+check "through tunnel2: the internet" in_api -o /dev/null https://example.com
+check "through tunnel2: not Postgres"    bash -c "! '$S' compose exec -T apiserver curl -s --max-time 5 --proxy socks5h://tunnel2:1080 telnet://postgres:5432 < /dev/null"
+check "through tunnel2: not the apiserver" bash -c "! '$S' compose exec -T apiserver curl -sf --max-time 5 --proxy socks5h://tunnel2:1080 http://apiserver:9001/check-apiserver"
+check "through tunnel2: not the metadata server" bash -c "! '$S' compose exec -T apiserver curl -s --max-time 5 --proxy socks5h://tunnel2:1080 http://169.254.169.254/"
+check "through tunnel2: not the host" bash -c "! '$S' compose exec -T apiserver curl -s --max-time 5 --proxy socks5h://tunnel2:1080 http://host.docker.internal:22/ --connect-to host.docker.internal:22:172.17.0.1:22"
+check "the servers have no internet of their own" bash -c "! '$S' compose exec -T apiserver curl -s --max-time 5 -o /dev/null https://example.com"
+
+echo "== health"
+check "no container restarted" bash -c "test -z \"\$(docker inspect --format '{{.Name}} {{.RestartCount}}' \$('$S' compose ps -q) | grep -v ' 0$')\""
+
+echo; echo "passed $pass, failed $fail"
+[ "$fail" -eq 0 ]
