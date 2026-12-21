@@ -51,6 +51,9 @@ services:
     security_opt: ["no-new-privileges:true"]
 
   domaincheck:
+    # Production builds with network: host (its firewall blocks containers' DNS); here the
+    # default works, and newer Compose refuses host-network builds unless allowed.
+    build: !override { context: ./domaincheck }
     environment:
       APPS_HOST: ${APPS_HOST}
       ASSETS_HOST: ${ASSETS_HOST}
